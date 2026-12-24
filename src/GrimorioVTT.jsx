@@ -4,6 +4,7 @@ import { initializeApp, getApps } from 'firebase/app';
 import { getDatabase, onValue, ref, set } from 'firebase/database';
 import { Crown, Dices, Plus, Send, Share2, Trash2, UserPlus, Wifi, X } from 'lucide-react';
 
+// Configuração do Firebase Realtime Database para sincronização da mesa
 const FIREBASE_CONFIG = {
   apiKey: 'AIzaSyC2KPlvqH-ru5OVfmzGNgfhrRC_XlV4SwM',
   authDomain: 'grimorio-vtt-43f2b.firebaseapp.com',
@@ -48,6 +49,7 @@ const hasValidConfig =
   !FIREBASE_CONFIG.apiKey.startsWith('COLE_AQUI') &&
   !FIREBASE_CONFIG.appId.startsWith('COLE_AQUI');
 
+// Lê o código da sala na URL (?room=GRIM01)
 function getRoomFromUrl() {
   try {
     const params = new URLSearchParams(window.location.search);
@@ -71,8 +73,15 @@ export default function GrimorioVTT() {
   const [modal, setModal] = useState(false);
   const [editId, setEditId] = useState(null);
   const [form, setForm] = useState({ name: '', cls: 'Guerreiro', color: COLORS[0], attrs: { F: 1, H: 1, R: 1, A: 1, PdF: 0 } });
+  const [roomModal, setRoomModal] = useState(false);
+  const [roomInput, setRoomInput] = useState('');
   const endRef = useRef(null);
   const skipNextSyncRef = useRef(false);
+  const msgsRef = useRef(msgs);
+
+  useEffect(() => {
+    msgsRef.current = msgs;
+  }, [msgs]);
 
   const dbRef = useMemo(() => {
     if (!hasValidConfig) return null;
@@ -112,7 +121,12 @@ export default function GrimorioVTT() {
           setMsgs(Array.isArray(data.msgs) ? data.msgs : []);
           if (data.activeId) setActiveId(data.activeId);
         } else {
-          set(dbRef, { chars: INIT_CHARS, msgs, activeId, updatedAt: Date.now() }).catch(() => {});
+          set(dbRef, {
+            chars: INIT_CHARS,
+            msgs: msgsRef.current,
+            activeId,
+            updatedAt: Date.now(),
+          }).catch(() => {});
         }
         setOnlineStatus('online');
       },
@@ -223,11 +237,16 @@ export default function GrimorioVTT() {
     );
   };
 
-  const changeRoom = () => {
-    const next = prompt('Código da sala (ex.: GRIM01):', roomCode);
-    if (!next) return;
-    const clean = next.toUpperCase().replace(/[^A-Z0-9_-]/g, '') || 'GRIM01';
+  const openRoomModal = () => {
+    setRoomInput(roomCode);
+    setRoomModal(true);
+  };
+
+  const submitRoom = (e) => {
+    e.preventDefault();
+    const clean = (roomInput || '').toUpperCase().replace(/[^A-Z0-9_-]/g, '') || 'GRIM01';
     setRoomCode(clean);
+    setRoomModal(false);
     try {
       const url = new URL(window.location.href);
       url.searchParams.set('room', clean);
@@ -235,16 +254,20 @@ export default function GrimorioVTT() {
     } catch {}
   };
 
+  const statusClass =
+    'inline-flex items-center gap-1 text-[10px] ' +
+    (onlineStatus === 'online' ? 'text-emerald-400' : 'text-amber-300');
+
   return (
     <div className="flex h-screen flex-col bg-[#0b141a] text-[#e9edef]">
       <header className="flex items-center justify-between gap-2 bg-[#202c33] px-3 py-2">
         <div className="min-w-0">
           <div className="flex items-center gap-1.5">
             <h1 className="truncate text-sm font-bold">Grimório VTT</h1>
-            <button type="button" onClick={changeRoom} className="rounded bg-[#2a3942] px-1.5 py-0.5 font-mono text-[10px] text-amber-300">
+            <button type="button" onClick={openRoomModal} className="rounded bg-[#2a3942] px-1.5 py-0.5 font-mono text-[10px] text-amber-300">
               {roomCode}
             </button>
-            <span className={`inline-flex items-center gap-1 text-[10px] ${onlineStatus === 'online' ? 'text-emerald-400' : 'text-amber-300'}`}>
+            <span className={statusClass}>
               <Wifi className="h-3 w-3" /> {onlineStatus === 'online' ? 'Online' : 'Local'}
             </span>
           </div>
@@ -316,6 +339,27 @@ export default function GrimorioVTT() {
         <input value={text} onChange={(e) => setText(e.target.value)} placeholder="Mensagem ou ação..." className="flex-1 rounded-lg bg-[#2a3942] px-3 py-2 text-sm outline-none" />
         <button type="submit" className="rounded-full bg-[#00a884] p-2 text-[#111b21]"><Send className="h-4 w-4" /></button>
       </form>
+
+      {roomModal && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-3">
+          <form onSubmit={submitRoom} className="w-full max-w-sm space-y-3 rounded-2xl bg-[#202c33] p-4">
+            <div className="flex items-center justify-between">
+              <h2 className="text-sm font-bold">Trocar código da sala</h2>
+              <button type="button" onClick={() => setRoomModal(false)}><X className="h-4 w-4" /></button>
+            </div>
+            <input
+              value={roomInput}
+              onChange={(e) => setRoomInput(e.target.value)}
+              placeholder="Ex.: GRIM01"
+              className="w-full rounded-lg bg-[#2a3942] px-3 py-2 font-mono text-sm uppercase outline-none"
+            />
+            <div className="flex justify-end gap-2">
+              <button type="button" onClick={() => setRoomModal(false)} className="rounded-lg bg-[#2a3942] px-3 py-1.5 text-xs font-semibold">Cancelar</button>
+              <button type="submit" className="rounded-lg bg-[#00a884] px-4 py-1.5 text-xs font-bold text-[#111b21]">Entrar</button>
+            </div>
+          </form>
+        </div>
+      )}
 
       {modal && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-3">
