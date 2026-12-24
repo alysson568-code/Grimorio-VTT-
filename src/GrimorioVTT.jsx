@@ -433,6 +433,43 @@ export default function GrimorioVTT() {
           </form>
         </div>
       )}
+
+      {modal && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-3">
+          <form onSubmit={saveChar} className="w-full max-w-md space-y-3 rounded-2xl bg-[#202c33] p-4">
+            <div className="flex items-center justify-between">
+              <h2 className="text-sm font-bold">{editId ? 'Editar Ficha' : 'Nova Ficha (máx. 5 pts)'}</h2>
+              <div className="flex gap-1.5">
+                {!editId && <button type="button" onClick={randomizeForm} className="rounded bg-amber-500 px-2 py-1 text-[11px] font-bold text-slate-950">Randômico</button>}
+                <button type="button" onClick={() => setModal(false)}><X className="h-4 w-4" /></button>
+              </div>
+            </div>
+            <input value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} placeholder="Nome" className="w-full rounded-lg bg-[#2a3942] px-3 py-2 text-sm" />
+            <div className="flex gap-2">
+              <select value={form.cls} onChange={(e) => setForm({ ...form, cls: e.target.value })} className="flex-1 rounded-lg bg-[#2a3942] px-3 py-2 text-sm">
+                {CLASSES.map((cl) => <option key={cl}>{cl}</option>)}
+              </select>
+              <div className="flex items-center gap-1">
+                {COLORS.map((col) => (
+                  <button key={col} type="button" onClick={() => setForm({ ...form, color: col })} className={'h-6 w-6 rounded-full ' + (form.color === col ? 'ring-2 ring-white' : '')} style={{ backgroundColor: col }} />
+                ))}
+              </div>
+            </div>
+            <div className="grid grid-cols-5 gap-1.5">
+              {['F', 'H', 'R', 'A', 'PdF'].map((k) => (
+                <div key={k} className="rounded bg-[#111b21] p-1.5 text-center">
+                  <div className="text-[10px] text-[#8696a0]">{k}</div>
+                  <input type="number" min="0" value={form.attrs[k]} onChange={(e) => setForm({ ...form, attrs: { ...form.attrs, [k]: Number(e.target.value) || 0 } })} className="w-full bg-transparent text-center text-sm font-bold" />
+                </div>
+              ))}
+            </div>
+            <div className="flex items-center justify-between text-xs">
+              <span className={!editId && formPts > 5 ? 'text-rose-400 font-bold' : 'text-[#8696a0]'}>Pts: {formPts}{!editId ? '/5' : ''} • {getRank(form.cls, formPts)}</span>
+              <button type="submit" disabled={!editId && formPts > 5} className="rounded-lg bg-[#00a884] px-4 py-1.5 font-bold text-[#111b21] disabled:opacity-40">Salvar</button>
+            </div>
+          </form>
+        </div>
+      )}
     </div>
   );
 }
