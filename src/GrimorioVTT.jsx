@@ -93,6 +93,7 @@ export default function GrimorioVTT() {
   const endRef = useRef(null);
   const skipNextSyncRef = useRef(false);
   const msgsRef = useRef(msgs);
+  const joinedRoomRef = useRef('');
 
   useEffect(() => {
     msgsRef.current = msgs;
@@ -136,7 +137,32 @@ export default function GrimorioVTT() {
           setMsgs(Array.isArray(data.msgs) ? data.msgs : []);
           if (data.gmPin !== undefined) setGmPin(data.gmPin || '');
           if (data.activeId) setActiveId(data.activeId);
+
+          if (joinedRoomRef.current !== roomCode) {
+            joinedRoomRef.current = roomCode;
+            const myChar = data.chars.find((c) => !c.isNpc && c.ownerId === playerId);
+            const who = myChar ? myChar.name : 'Um aventureiro';
+            const joinId = 'join_' + Date.now() + '_' + Math.random().toString(36).slice(2, 6);
+            setMsgs((p) => [
+              ...p,
+              {
+                id: joinId,
+                author: 'Sistema',
+                hpText: 'Sala ' + roomCode,
+                rank: 'Aviso',
+                isNpc: true,
+                color: '#38bdf8',
+                text: who + ' entrou na mesa.',
+                time: nowT(),
+              },
+            ]);
+            setTimeout(() => {
+              setMsgs((p) => p.filter((m) => m.id !== joinId));
+            }, 5000);
+            skipNextSyncRef.current = false;
+          }
         } else {
+          joinedRoomRef.current = roomCode;
           set(dbRef, {
             chars: INIT_CHARS,
             msgs: msgsRef.current,
@@ -199,6 +225,22 @@ export default function GrimorioVTT() {
         time: nowT(),
       },
     ]);
+
+  const clearMessages = () => {
+    if (!gm) return;
+    setMsgs([
+      {
+        id: 'm_' + Date.now(),
+        author: 'Mestre',
+        hpText: 'PV -',
+        rank: 'Mestre',
+        isNpc: true,
+        color: '#ef4444',
+        text: 'Tela limpa pelo Mestre.',
+        time: nowT(),
+      },
+    ]);
+  };
 
   const rollD6 = () => {
     if (!active) return;
@@ -308,8 +350,8 @@ export default function GrimorioVTT() {
   };
 
   return (
-    <div className="flex h-screen flex-col bg-[#0b141a] text-[#e9edef]">
-      <header className="flex items-center justify-between gap-2 bg-[#202c33] px-3 py-2">
+    <div className="fixed inset-0 flex h-[100dvh] w-full flex-col overflow-hidden bg-[#0b141a] text-[#e9edef]">
+      <header className="flex shrink-0 items-center justify-between gap-2 bg-[#202c33] px-3 py-2">
         <div className="min-w-0">
           <div className="flex items-center gap-1.5">
             <h1 className="truncate text-sm font-bold">Grimório VTT</h1>
@@ -322,16 +364,21 @@ export default function GrimorioVTT() {
           </div>
           <p className="truncate text-[11px] text-[#8696a0]">{active ? active.name + ' • ' + activeRank + ' (' + activePts + ' pts)' : 'Mesa'}</p>
         </div>
-        <div className="flex items-center gap-1">
+        <div className="flex shrink-0 items-center gap-1">
           <button type="button" onClick={openNew} className="rounded-lg bg-[#00a884] px-2 py-1 text-[11px] font-bold text-[#111b21]"><UserPlus className="inline h-3.5 w-3.5" /> Ficha</button>
           <button type="button" onClick={toggleGm} className={'rounded-lg px-2 py-1 text-[11px] font-bold ' + (gm ? 'bg-amber-500 text-slate-950' : 'bg-[#2a3942]')}>
             <Crown className="inline h-3.5 w-3.5" /> {gm ? 'Mestre' : 'Jog.'}
           </button>
+          {gm && (
+            <button type="button" onClick={clearMessages} className="rounded-lg bg-rose-900/70 p-1.5 text-rose-200" title="Limpar tela">
+              <Trash2 className="h-3.5 w-3.5" />
+            </button>
+          )}
           <button type="button" onClick={shareWa} className="rounded-lg bg-[#2a3942] p-1.5" title="WhatsApp"><Share2 className="h-3.5 w-3.5" /></button>
         </div>
       </header>
 
-      <div className="flex gap-1.5 overflow-x-auto border-b border-white/5 bg-[#111b21] px-2 py-1.5">
+      <div className="flex shrink-0 gap-1.5 overflow-x-auto border-b border-white/5 bg-[#111b21] px-2 py-1.5">
         {visibleChars.length === 0 ? (
           <span className="px-2 py-1 text-[11px] text-[#8696a0]">Toque em "+ Ficha" para criar seu personagem.</span>
         ) : visibleChars.map((c) => (
@@ -345,7 +392,7 @@ export default function GrimorioVTT() {
       </div>
 
       {gm && (
-        <div className="flex gap-1 overflow-x-auto border-b border-rose-500/20 bg-rose-950/30 px-2 py-1">
+        <div className="flex shrink-0 gap-1 overflow-x-auto border-b border-rose-500/20 bg-rose-950/30 px-2 py-1">
           {NPCS.map((n) => (
             <button key={n.name} type="button" onClick={() => addNpc(n)} className="shrink-0 rounded bg-rose-900/60 px-2 py-0.5 text-[10px] font-semibold text-rose-200">
               <Plus className="inline h-3 w-3" /> {n.name}
@@ -354,12 +401,12 @@ export default function GrimorioVTT() {
         </div>
       )}
 
-      <main className="flex-1 space-y-2 overflow-y-auto px-3 py-2.5">
+      <main className="flex-1 space-y-2 overflow-y-auto overflow-x-hidden px-3 py-2.5">
         {msgs.map((m) => (
           <div key={m.id} className={'max-w-[85%] rounded-lg px-3 py-1.5 text-sm ' + (m.isNpc ? 'bg-rose-950/70 border border-rose-500/40' : 'ml-auto bg-[#005c4b]')}>
             <div className="flex items-center justify-between gap-2 text-[10px] font-bold" style={{ color: m.isNpc ? '#fca5a5' : m.color }}>
               <span className="truncate">{m.author} ({m.hpText}) • {m.rank}</span>
-              <span className="font-normal text-[#8696a0]">{m.time}</span>
+              <span className="shrink-0 font-normal text-[#8696a0]">{m.time}</span>
             </div>
             <p className="mt-0.5 break-words">{m.text}</p>
           </div>
@@ -368,7 +415,7 @@ export default function GrimorioVTT() {
       </main>
 
       {active && (
-        <div className="flex flex-wrap items-center justify-between gap-1.5 border-t border-white/5 bg-[#182229] px-3 py-1.5 text-[11px]">
+        <div className="flex shrink-0 flex-wrap items-center justify-between gap-1.5 border-t border-white/5 bg-[#182229] px-3 py-1.5 text-[11px]">
           <div className="flex items-center gap-1.5">
             <span className="font-bold" style={{ color: active.color }}>{active.isNpc ? 'NPC' : active.cls + ' • ' + activeRank}</span>
             <button type="button" onClick={() => hpDelta(active.id, -1)} className="rounded bg-[#2a3942] px-1.5">-1</button>
@@ -385,10 +432,10 @@ export default function GrimorioVTT() {
         </div>
       )}
 
-      <form onSubmit={(e) => { e.preventDefault(); if (!text.trim() || !active) return; pushMsg(active, text.trim()); setText(''); }} className="flex items-center gap-1.5 bg-[#202c33] px-2.5 py-2">
-        <button type="button" onClick={rollD6} className="rounded-full bg-[#00a884] p-2 text-[#111b21]" title="Lançar 1d6"><Dices className="h-5 w-5" /></button>
-        <input value={text} onChange={(e) => setText(e.target.value)} placeholder="Mensagem ou ação..." className="flex-1 rounded-lg bg-[#2a3942] px-3 py-2 text-sm outline-none" />
-        <button type="submit" className="rounded-full bg-[#00a884] p-2 text-[#111b21]"><Send className="h-4 w-4" /></button>
+      <form onSubmit={(e) => { e.preventDefault(); if (!text.trim() || !active) return; pushMsg(active, text.trim()); setText(''); }} className="flex shrink-0 items-center gap-1.5 bg-[#202c33] px-2.5 py-2">
+        <button type="button" onClick={rollD6} className="shrink-0 rounded-full bg-[#00a884] p-2 text-[#111b21]" title="Lançar 1d6"><Dices className="h-5 w-5" /></button>
+        <input value={text} onChange={(e) => setText(e.target.value)} placeholder="Mensagem ou ação..." className="min-w-0 flex-1 rounded-lg bg-[#2a3942] px-3 py-2 text-sm outline-none" />
+        <button type="submit" className="shrink-0 rounded-full bg-[#00a884] p-2 text-[#111b21]"><Send className="h-4 w-4" /></button>
       </form>
 
       {roomModal && (
