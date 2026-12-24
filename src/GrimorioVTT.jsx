@@ -4,7 +4,6 @@ import { initializeApp, getApps } from 'firebase/app';
 import { getDatabase, onValue, ref, set } from 'firebase/database';
 import { Crown, Dices, Plus, Send, Share2, Trash2, UserPlus, Wifi, X } from 'lucide-react';
 
-// Configuração do Firebase Realtime Database para sincronização da mesa
 const FIREBASE_CONFIG = {
   apiKey: 'AIzaSyC2KPlvqH-ru5OVfmzGNgfhrRC_XlV4SwM',
   authDomain: 'grimorio-vtt-43f2b.firebaseapp.com',
@@ -49,7 +48,6 @@ const hasValidConfig =
   !FIREBASE_CONFIG.apiKey.startsWith('COLE_AQUI') &&
   !FIREBASE_CONFIG.appId.startsWith('COLE_AQUI');
 
-// Lê o código da sala na URL (?room=GRIM01)
 function getRoomFromUrl() {
   try {
     const params = new URLSearchParams(window.location.search);
@@ -400,4 +398,3 @@ export default function GrimorioVTT() {
     </div>
   );
 }
-```
