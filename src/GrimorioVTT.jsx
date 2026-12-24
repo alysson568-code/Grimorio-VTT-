@@ -5,13 +5,13 @@ import { getDatabase, onValue, ref, set } from 'firebase/database';
 import { Crown, Dices, Plus, Send, Share2, Trash2, UserPlus, Wifi, X } from 'lucide-react';
 
 const FIREBASE_CONFIG = {
-  apiKey: 'COLE_AQUI_SUA_API_KEY',
+  apiKey: 'AIzaSyC2KPlvqH-ru5OVfmzGNgfhrRC_XlV4SwM',
   authDomain: 'grimorio-vtt-43f2b.firebaseapp.com',
   databaseURL: 'https://grimorio-vtt-43f2b-default-rtdb.firebaseio.com',
   projectId: 'grimorio-vtt-43f2b',
   storageBucket: 'grimorio-vtt-43f2b.firebasestorage.app',
   messagingSenderId: '299426889482',
-  appId: 'COLE_AQUI_SEU_APP_ID',
+  appId: '1:299426889482:web:8021232ab58e3f3d2804f3',
 };
 
 const CLASSES = ['Guerreiro', 'Cavaleiro', 'Mago'];
