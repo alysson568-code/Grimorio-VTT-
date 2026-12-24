@@ -79,14 +79,14 @@ export default function GrimorioVTT() {
     try {
       const app = getApps().length ? getApps()[0] : initializeApp(FIREBASE_CONFIG);
       const db = getDatabase(app);
-      return ref(db, `rooms/${roomCode}`);
+      return ref(db, 'rooms/' + roomCode);
     } catch {
       return null;
     }
   }, [roomCode]);
 
   useEffect(() => {
-    const localKey = `grimorio_vtt_wa_v1_${roomCode}`;
+    const localKey = 'grimorio_vtt_wa_v1_' + roomCode;
 
     if (!dbRef) {
       setOnlineStatus('local');
@@ -125,7 +125,7 @@ export default function GrimorioVTT() {
   }, [dbRef, roomCode]);
 
   useEffect(() => {
-    const localKey = `grimorio_vtt_wa_v1_${roomCode}`;
+    const localKey = 'grimorio_vtt_wa_v1_' + roomCode;
     try {
       localStorage.setItem(localKey, JSON.stringify({ chars, msgs, activeId }));
     } catch {}
@@ -216,7 +216,11 @@ export default function GrimorioVTT() {
   const shareWa = () => {
     const url = new URL(window.location.href);
     url.searchParams.set('room', roomCode);
-    window.open('https://wa.me/?text=' + encodeURIComponent(`Entre na mesa ${roomCode} do Grimório VTT: ${url.toString()}`), '_blank', 'noopener,noreferrer');
+    window.open(
+      'https://wa.me/?text=' + encodeURIComponent('Entre na mesa ' + roomCode + ' do Grimório VTT: ' + url.toString()),
+      '_blank',
+      'noopener,noreferrer'
+    );
   };
 
   const changeRoom = () => {
