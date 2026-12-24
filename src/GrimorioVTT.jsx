@@ -1,7 +1,19 @@
+```react
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { Crown, Dices, Plus, Send, Share2, Trash2, UserPlus, X } from 'lucide-react';
+import { initializeApp, getApps } from 'firebase/app';
+import { getDatabase, onValue, ref, set } from 'firebase/database';
+import { Crown, Dices, Plus, Send, Share2, Trash2, UserPlus, Wifi, X } from 'lucide-react';
 
-const KEY = 'grimorio_vtt_wa_v1';
+const FIREBASE_CONFIG = {
+  apiKey: 'COLE_AQUI_SUA_API_KEY',
+  authDomain: 'grimorio-vtt-43f2b.firebaseapp.com',
+  databaseURL: 'https://grimorio-vtt-43f2b-default-rtdb.firebaseio.com',
+  projectId: 'grimorio-vtt-43f2b',
+  storageBucket: 'grimorio-vtt-43f2b.firebasestorage.app',
+  messagingSenderId: '299426889482',
+  appId: 'COLE_AQUI_SEU_APP_ID',
+};
+
 const CLASSES = ['Guerreiro', 'Cavaleiro', 'Mago'];
 const RANKS = {
   Guerreiro: [[12, 'General'], [10, 'Capitão'], [7, 'Sargento'], [5, 'Guarda']],
@@ -32,44 +44,122 @@ const INIT_CHARS = [
   { id: 'npc1', name: 'Soldado Goblin', cls: 'Guerreiro', color: '#ef4444', isNpc: true, attrs: { F: 1, H: 2, R: 1, A: 0, PdF: 1 }, hp: 5, hpMax: 5 },
 ];
 
+const hasValidConfig =
+  !FIREBASE_CONFIG.apiKey.startsWith('COLE_AQUI') &&
+  !FIREBASE_CONFIG.appId.startsWith('COLE_AQUI');
+
+function getRoomFromUrl() {
+  try {
+    const params = new URLSearchParams(window.location.search);
+    const raw = (params.get('room') || 'GRIM01').toUpperCase().replace(/[^A-Z0-9_-]/g, '');
+    return raw || 'GRIM01';
+  } catch {
+    return 'GRIM01';
+  }
+}
+
 export default function GrimorioVTT() {
+  const [roomCode, setRoomCode] = useState(getRoomFromUrl);
   const [gm, setGm] = useState(true);
   const [chars, setChars] = useState(INIT_CHARS);
   const [activeId, setActiveId] = useState('c1');
-  const [msgs, setMsgs] = useState([{ id: 'm0', author: 'Mestre', hpText: 'PV -', rank: 'Mestre', isNpc: true, color: '#ef4444', text: 'Mesa iniciada.', time: nowT() }]);
+  const [msgs, setMsgs] = useState([
+    { id: 'm0', author: 'Mestre', hpText: 'PV -', rank: 'Mestre', isNpc: true, color: '#ef4444', text: 'Mesa iniciada.', time: nowT() },
+  ]);
+  const [onlineStatus, setOnlineStatus] = useState(hasValidConfig ? 'conectando' : 'local');
   const [text, setText] = useState('');
   const [modal, setModal] = useState(false);
   const [editId, setEditId] = useState(null);
   const [form, setForm] = useState({ name: '', cls: 'Guerreiro', color: COLORS[0], attrs: { F: 1, H: 1, R: 1, A: 1, PdF: 0 } });
   const endRef = useRef(null);
+  const skipNextSyncRef = useRef(false);
 
-  useEffect(() => {
+  const dbRef = useMemo(() => {
+    if (!hasValidConfig) return null;
     try {
-      const s = JSON.parse(localStorage.getItem(KEY) || 'null');
-      if (s?.chars?.length) { setChars(s.chars); setMsgs(s.msgs || []); setActiveId(s.activeId || s.chars[0].id); }
-    } catch {}
-  }, []);
+      const app = getApps().length ? getApps()[0] : initializeApp(FIREBASE_CONFIG);
+      const db = getDatabase(app);
+      return ref(db, `rooms/${roomCode}`);
+    } catch {
+      return null;
+    }
+  }, [roomCode]);
 
   useEffect(() => {
-    try { localStorage.setItem(KEY, JSON.stringify({ chars, msgs, activeId })); } catch {}
+    const localKey = `grimorio_vtt_wa_v1_${roomCode}`;
+
+    if (!dbRef) {
+      setOnlineStatus('local');
+      try {
+        const s = JSON.parse(localStorage.getItem(localKey) || 'null');
+        if (s?.chars?.length) {
+          setChars(s.chars);
+          setMsgs(s.msgs || []);
+          setActiveId(s.activeId || s.chars[0].id);
+        }
+      } catch {}
+      return undefined;
+    }
+
+    setOnlineStatus('conectando');
+    const unsub = onValue(
+      dbRef,
+      (snap) => {
+        const data = snap.val();
+        if (data && Array.isArray(data.chars) && data.chars.length > 0) {
+          skipNextSyncRef.current = true;
+          setChars(data.chars);
+          setMsgs(Array.isArray(data.msgs) ? data.msgs : []);
+          if (data.activeId) setActiveId(data.activeId);
+        } else {
+          set(dbRef, { chars: INIT_CHARS, msgs, activeId, updatedAt: Date.now() }).catch(() => {});
+        }
+        setOnlineStatus('online');
+      },
+      () => {
+        setOnlineStatus('local');
+      }
+    );
+
+    return () => unsub();
+  }, [dbRef, roomCode]);
+
+  useEffect(() => {
+    const localKey = `grimorio_vtt_wa_v1_${roomCode}`;
+    try {
+      localStorage.setItem(localKey, JSON.stringify({ chars, msgs, activeId }));
+    } catch {}
+
+    if (dbRef && onlineStatus === 'online') {
+      if (skipNextSyncRef.current) {
+        skipNextSyncRef.current = false;
+      } else {
+        set(dbRef, { chars, msgs, activeId, updatedAt: Date.now() }).catch(() => {});
+      }
+    }
+
     endRef.current?.scrollIntoView({ behavior: 'smooth' });
-  }, [chars, msgs, activeId]);
+  }, [chars, msgs, activeId, dbRef, onlineStatus, roomCode]);
 
   const active = useMemo(() => chars.find((c) => c.id === activeId) || chars[0], [chars, activeId]);
   const activePts = sumA(active?.attrs);
   const activeRank = active?.isNpc ? 'NPC' : getRank(active?.cls, activePts);
   const formPts = sumA(form.attrs);
 
-  const pushMsg = (c, t) => setMsgs((p) => [...p, {
-    id: String(Date.now()) + Math.random(),
-    author: c?.name || 'Mestre',
-    hpText: c ? 'PV ' + c.hp + '/' + c.hpMax : 'PV -',
-    rank: c?.isNpc ? 'NPC' : getRank(c?.cls, sumA(c?.attrs)),
-    isNpc: Boolean(c?.isNpc),
-    color: c?.isNpc ? '#ef4444' : (c?.color || '#22c55e'),
-    text: t,
-    time: nowT(),
-  }]);
+  const pushMsg = (c, t) =>
+    setMsgs((p) => [
+      ...p,
+      {
+        id: String(Date.now()) + Math.random(),
+        author: c?.name || 'Mestre',
+        hpText: c ? 'PV ' + c.hp + '/' + c.hpMax : 'PV -',
+        rank: c?.isNpc ? 'NPC' : getRank(c?.cls, sumA(c?.attrs)),
+        isNpc: Boolean(c?.isNpc),
+        color: c?.isNpc ? '#ef4444' : c?.color || '#22c55e',
+        text: t,
+        time: nowT(),
+      },
+    ]);
 
   const rollD6 = () => {
     if (!active) return;
@@ -84,7 +174,8 @@ export default function GrimorioVTT() {
     pushMsg(active, label + ' (1d6+' + v + ') = ' + (r + v) + (r === 1 ? ' (erro crítico)' : ''));
   };
 
-  const hpDelta = (id, d) => setChars((p) => p.map((c) => c.id === id ? { ...c, hp: Math.max(0, Math.min(c.hpMax, c.hp + d)) } : c));
+  const hpDelta = (id, d) =>
+    setChars((p) => p.map((c) => (c.id === id ? { ...c, hp: Math.max(0, Math.min(c.hpMax, c.hp + d)) } : c)));
 
   const openNew = () => {
     setEditId(null);
@@ -106,7 +197,7 @@ export default function GrimorioVTT() {
     if (!editId && formPts > 5) return;
     const hpMax = Math.max(5, (Number(form.attrs.R) || 1) * 5);
     if (editId) {
-      setChars((p) => p.map((c) => c.id === editId ? { ...c, ...form, name: form.name.trim() || 'Herói', hpMax, hp: Math.min(c.hp, hpMax) } : c));
+      setChars((p) => p.map((c) => (c.id === editId ? { ...c, ...form, name: form.name.trim() || 'Herói', hpMax, hp: Math.min(c.hp, hpMax) } : c)));
     } else {
       const nc = { id: 'c_' + Date.now(), ...form, name: form.name.trim() || pick(RANDOM_NAMES), isNpc: false, hp: hpMax, hpMax };
       setChars((p) => [...p, nc]);
@@ -122,13 +213,37 @@ export default function GrimorioVTT() {
     setActiveId(nc.id);
   };
 
-  const shareWa = () => window.open('https://wa.me/?text=' + encodeURIComponent('Entre no Grimório VTT: ' + location.href), '_blank', 'noopener,noreferrer');
+  const shareWa = () => {
+    const url = new URL(window.location.href);
+    url.searchParams.set('room', roomCode);
+    window.open('https://wa.me/?text=' + encodeURIComponent(`Entre na mesa ${roomCode} do Grimório VTT: ${url.toString()}`), '_blank', 'noopener,noreferrer');
+  };
+
+  const changeRoom = () => {
+    const next = prompt('Código da sala (ex.: GRIM01):', roomCode);
+    if (!next) return;
+    const clean = next.toUpperCase().replace(/[^A-Z0-9_-]/g, '') || 'GRIM01';
+    setRoomCode(clean);
+    try {
+      const url = new URL(window.location.href);
+      url.searchParams.set('room', clean);
+      window.history.replaceState({}, '', url.toString());
+    } catch {}
+  };
 
   return (
     <div className="flex h-screen flex-col bg-[#0b141a] text-[#e9edef]">
       <header className="flex items-center justify-between gap-2 bg-[#202c33] px-3 py-2">
         <div className="min-w-0">
-          <h1 className="truncate text-sm font-bold">Grimório VTT</h1>
+          <div className="flex items-center gap-1.5">
+            <h1 className="truncate text-sm font-bold">Grimório VTT</h1>
+            <button type="button" onClick={changeRoom} className="rounded bg-[#2a3942] px-1.5 py-0.5 font-mono text-[10px] text-amber-300">
+              {roomCode}
+            </button>
+            <span className={`inline-flex items-center gap-1 text-[10px] ${onlineStatus === 'online' ? 'text-emerald-400' : 'text-amber-300'}`}>
+              <Wifi className="h-3 w-3" /> {onlineStatus === 'online' ? 'Online' : 'Local'}
+            </span>
+          </div>
           <p className="truncate text-[11px] text-[#8696a0]">{active ? active.name + ' • ' + activeRank + ' (' + activePts + ' pts)' : 'Mesa'}</p>
         </div>
         <div className="flex items-center gap-1">
@@ -237,3 +352,4 @@ export default function GrimorioVTT() {
     </div>
   );
 }
+```
