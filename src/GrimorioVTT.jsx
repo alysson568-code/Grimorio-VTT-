@@ -57,9 +57,27 @@ function getRoomFromUrl() {
   }
 }
 
+function getPlayerId() {
+  try {
+    const key = 'grimorio_vtt_player_id';
+    let id = localStorage.getItem(key);
+    if (!id) {
+      id = 'p_' + Date.now() + '_' + Math.random().toString(36).slice(2, 8);
+      localStorage.setItem(key, id);
+    }
+    return id;
+  } catch {
+    return 'p_temp';
+  }
+}
+
 export default function GrimorioVTT() {
   const [roomCode, setRoomCode] = useState(getRoomFromUrl);
-  const [gm, setGm] = useState(true);
+  const [playerId] = useState(getPlayerId);
+  const [gm, setGm] = useState(false);
+  const [gmPin, setGmPin] = useState('');
+  const [gmModal, setGmModal] = useState(false);
+  const [gmInput, setGmInput] = useState('');
   const [chars, setChars] = useState(INIT_CHARS);
   const [activeId, setActiveId] = useState('c1');
   const [msgs, setMsgs] = useState([
@@ -116,12 +134,14 @@ export default function GrimorioVTT() {
           skipNextSyncRef.current = true;
           setChars(data.chars);
           setMsgs(Array.isArray(data.msgs) ? data.msgs : []);
+          if (data.gmPin !== undefined) setGmPin(data.gmPin || '');
           if (data.activeId) setActiveId(data.activeId);
         } else {
           set(dbRef, {
             chars: INIT_CHARS,
             msgs: msgsRef.current,
             activeId,
+            gmPin: '',
             updatedAt: Date.now(),
           }).catch(() => {});
         }
@@ -145,14 +165,22 @@ export default function GrimorioVTT() {
       if (skipNextSyncRef.current) {
         skipNextSyncRef.current = false;
       } else {
-        set(dbRef, { chars, msgs, activeId, updatedAt: Date.now() }).catch(() => {});
+        set(dbRef, { chars, msgs, activeId, gmPin, updatedAt: Date.now() }).catch(() => {});
       }
     }
 
     endRef.current?.scrollIntoView({ behavior: 'smooth' });
-  }, [chars, msgs, activeId, dbRef, onlineStatus, roomCode]);
+  }, [chars, msgs, activeId, dbRef, onlineStatus, roomCode, gmPin]);
 
-  const active = useMemo(() => chars.find((c) => c.id === activeId) || chars[0], [chars, activeId]);
+  const visibleChars = useMemo(
+    () => (gm ? chars : chars.filter((c) => !c.isNpc && c.ownerId === playerId)),
+    [chars, gm, playerId]
+  );
+
+  const active = useMemo(
+    () => visibleChars.find((c) => c.id === activeId) || visibleChars[0] || null,
+    [visibleChars, activeId]
+  );
   const activePts = sumA(active?.attrs);
   const activeRank = active?.isNpc ? 'NPC' : getRank(active?.cls, activePts);
   const formPts = sumA(form.attrs);
@@ -210,7 +238,7 @@ export default function GrimorioVTT() {
     if (editId) {
       setChars((p) => p.map((c) => (c.id === editId ? { ...c, ...form, name: form.name.trim() || 'Herói', hpMax, hp: Math.min(c.hp, hpMax) } : c)));
     } else {
-      const nc = { id: 'c_' + Date.now(), ...form, name: form.name.trim() || pick(RANDOM_NAMES), isNpc: false, hp: hpMax, hpMax };
+      const nc = { id: 'c_' + Date.now(), ...form, ownerId: playerId, name: form.name.trim() || pick(RANDOM_NAMES), isNpc: false, hp: hpMax, hpMax };
       setChars((p) => [...p, nc]);
       setActiveId(nc.id);
     }
@@ -255,6 +283,30 @@ export default function GrimorioVTT() {
     'inline-flex items-center gap-1 text-[10px] ' +
     (onlineStatus === 'online' ? 'text-emerald-400' : 'text-amber-300');
 
+  const toggleGm = () => {
+    if (gm) {
+      setGm(false);
+      return;
+    }
+    setGmInput('');
+    setGmModal(true);
+  };
+
+  const submitGm = (e) => {
+    e.preventDefault();
+    const typed = gmInput.trim();
+    if (!gmPin) {
+      if (typed) setGmPin(typed);
+      setGm(true);
+      setGmModal(false);
+      return;
+    }
+    if (typed === gmPin) {
+      setGm(true);
+      setGmModal(false);
+    }
+  };
+
   return (
     <div className="flex h-screen flex-col bg-[#0b141a] text-[#e9edef]">
       <header className="flex items-center justify-between gap-2 bg-[#202c33] px-3 py-2">
@@ -272,7 +324,7 @@ export default function GrimorioVTT() {
         </div>
         <div className="flex items-center gap-1">
           <button type="button" onClick={openNew} className="rounded-lg bg-[#00a884] px-2 py-1 text-[11px] font-bold text-[#111b21]"><UserPlus className="inline h-3.5 w-3.5" /> Ficha</button>
-          <button type="button" onClick={() => setGm((v) => !v)} className={'rounded-lg px-2 py-1 text-[11px] font-bold ' + (gm ? 'bg-amber-500 text-slate-950' : 'bg-[#2a3942]')}>
+          <button type="button" onClick={toggleGm} className={'rounded-lg px-2 py-1 text-[11px] font-bold ' + (gm ? 'bg-amber-500 text-slate-950' : 'bg-[#2a3942]')}>
             <Crown className="inline h-3.5 w-3.5" /> {gm ? 'Mestre' : 'Jog.'}
           </button>
           <button type="button" onClick={shareWa} className="rounded-lg bg-[#2a3942] p-1.5" title="WhatsApp"><Share2 className="h-3.5 w-3.5" /></button>
@@ -280,7 +332,9 @@ export default function GrimorioVTT() {
       </header>
 
       <div className="flex gap-1.5 overflow-x-auto border-b border-white/5 bg-[#111b21] px-2 py-1.5">
-        {chars.filter((c) => !c.isNpc || gm).map((c) => (
+        {visibleChars.length === 0 ? (
+          <span className="px-2 py-1 text-[11px] text-[#8696a0]">Toque em "+ Ficha" para criar seu personagem.</span>
+        ) : visibleChars.map((c) => (
           <button key={c.id} type="button" onClick={() => setActiveId(c.id)}
             className={'flex shrink-0 items-center gap-1.5 rounded-full px-2.5 py-1 text-[11px] font-semibold ' + (c.id === active?.id ? 'bg-[#2a3942] ring-1 ring-[#00a884]' : 'bg-[#202c33]')}>
             <span className="h-2 w-2 rounded-full" style={{ backgroundColor: c.isNpc ? '#ef4444' : c.color }} />
@@ -289,24 +343,6 @@ export default function GrimorioVTT() {
           </button>
         ))}
       </div>
-
-      {active && (
-        <div className="flex flex-wrap items-center justify-between gap-1.5 border-b border-white/5 bg-[#182229] px-3 py-1.5 text-[11px]">
-          <div className="flex items-center gap-1.5">
-            <span className="font-bold" style={{ color: active.color }}>{active.isNpc ? 'NPC' : active.cls + ' • ' + activeRank}</span>
-            <button type="button" onClick={() => hpDelta(active.id, -1)} className="rounded bg-[#2a3942] px-1.5">-1</button>
-            <span>PV {active.hp}/{active.hpMax}</span>
-            <button type="button" onClick={() => hpDelta(active.id, 1)} className="rounded bg-[#2a3942] px-1.5">+1</button>
-            {!active.isNpc && <button type="button" onClick={() => { setEditId(active.id); setForm({ name: active.name, cls: active.cls, color: active.color, attrs: { ...active.attrs } }); setModal(true); }} className="underline text-[#8696a0]">Editar</button>}
-            {active.isNpc && gm && <button type="button" onClick={() => setChars((p) => p.filter((x) => x.id !== active.id))} className="text-rose-400"><Trash2 className="inline h-3 w-3" /></button>}
-          </div>
-          <div className="flex gap-1">
-            {[['ATK F', 'F'], ['PdF', 'PdF'], ['Def', 'A'], ['Esq', 'H']].map(([l, k]) => (
-              <button key={k} type="button" onClick={() => quickRoll(l, k)} className="rounded bg-[#2a3942] px-1.5 py-0.5 font-semibold">{l}</button>
-            ))}
-          </div>
-        </div>
-      )}
 
       {gm && (
         <div className="flex gap-1 overflow-x-auto border-b border-rose-500/20 bg-rose-950/30 px-2 py-1">
@@ -330,6 +366,24 @@ export default function GrimorioVTT() {
         ))}
         <div ref={endRef} />
       </main>
+
+      {active && (
+        <div className="flex flex-wrap items-center justify-between gap-1.5 border-t border-white/5 bg-[#182229] px-3 py-1.5 text-[11px]">
+          <div className="flex items-center gap-1.5">
+            <span className="font-bold" style={{ color: active.color }}>{active.isNpc ? 'NPC' : active.cls + ' • ' + activeRank}</span>
+            <button type="button" onClick={() => hpDelta(active.id, -1)} className="rounded bg-[#2a3942] px-1.5">-1</button>
+            <span>PV {active.hp}/{active.hpMax}</span>
+            <button type="button" onClick={() => hpDelta(active.id, 1)} className="rounded bg-[#2a3942] px-1.5">+1</button>
+            {!active.isNpc && <button type="button" onClick={() => { setEditId(active.id); setForm({ name: active.name, cls: active.cls, color: active.color, attrs: { ...active.attrs } }); setModal(true); }} className="underline text-[#8696a0]">Editar</button>}
+            {active.isNpc && gm && <button type="button" onClick={() => setChars((p) => p.filter((x) => x.id !== active.id))} className="text-rose-400"><Trash2 className="inline h-3 w-3" /></button>}
+          </div>
+          <div className="flex gap-1">
+            {[['ATK F', 'F'], ['PdF', 'PdF'], ['Def', 'A'], ['Esq', 'H']].map(([l, k]) => (
+              <button key={k} type="button" onClick={() => quickRoll(l, k)} className="rounded bg-[#2a3942] px-1.5 py-0.5 font-semibold">{l}</button>
+            ))}
+          </div>
+        </div>
+      )}
 
       <form onSubmit={(e) => { e.preventDefault(); if (!text.trim() || !active) return; pushMsg(active, text.trim()); setText(''); }} className="flex items-center gap-1.5 bg-[#202c33] px-2.5 py-2">
         <button type="button" onClick={rollD6} className="rounded-full bg-[#00a884] p-2 text-[#111b21]" title="Lançar 1d6"><Dices className="h-5 w-5" /></button>
@@ -358,38 +412,23 @@ export default function GrimorioVTT() {
         </div>
       )}
 
-      {modal && (
+      {gmModal && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-3">
-          <form onSubmit={saveChar} className="w-full max-w-md space-y-3 rounded-2xl bg-[#202c33] p-4">
+          <form onSubmit={submitGm} className="w-full max-w-sm space-y-3 rounded-2xl bg-[#202c33] p-4">
             <div className="flex items-center justify-between">
-              <h2 className="text-sm font-bold">{editId ? 'Editar Ficha' : 'Nova Ficha (máx. 5 pts)'}</h2>
-              <div className="flex gap-1.5">
-                {!editId && <button type="button" onClick={randomizeForm} className="rounded bg-amber-500 px-2 py-1 text-[11px] font-bold text-slate-950">Randômico</button>}
-                <button type="button" onClick={() => setModal(false)}><X className="h-4 w-4" /></button>
-              </div>
+              <h2 className="text-sm font-bold">{gmPin ? 'Entrar como Mestre' : 'Definir senha do Mestre'}</h2>
+              <button type="button" onClick={() => setGmModal(false)}><X className="h-4 w-4" /></button>
             </div>
-            <input value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} placeholder="Nome" className="w-full rounded-lg bg-[#2a3942] px-3 py-2 text-sm" />
-            <div className="flex gap-2">
-              <select value={form.cls} onChange={(e) => setForm({ ...form, cls: e.target.value })} className="flex-1 rounded-lg bg-[#2a3942] px-3 py-2 text-sm">
-                {CLASSES.map((cl) => <option key={cl}>{cl}</option>)}
-              </select>
-              <div className="flex items-center gap-1">
-                {COLORS.map((col) => (
-                  <button key={col} type="button" onClick={() => setForm({ ...form, color: col })} className={'h-6 w-6 rounded-full ' + (form.color === col ? 'ring-2 ring-white' : '')} style={{ backgroundColor: col }} />
-                ))}
-              </div>
-            </div>
-            <div className="grid grid-cols-5 gap-1.5">
-              {['F', 'H', 'R', 'A', 'PdF'].map((k) => (
-                <div key={k} className="rounded bg-[#111b21] p-1.5 text-center">
-                  <div className="text-[10px] text-[#8696a0]">{k}</div>
-                  <input type="number" min="0" value={form.attrs[k]} onChange={(e) => setForm({ ...form, attrs: { ...form.attrs, [k]: Number(e.target.value) || 0 } })} className="w-full bg-transparent text-center text-sm font-bold" />
-                </div>
-              ))}
-            </div>
-            <div className="flex items-center justify-between text-xs">
-              <span className={!editId && formPts > 5 ? 'text-rose-400 font-bold' : 'text-[#8696a0]'}>Pts: {formPts}{!editId ? '/5' : ''} • {getRank(form.cls, formPts)}</span>
-              <button type="submit" disabled={!editId && formPts > 5} className="rounded-lg bg-[#00a884] px-4 py-1.5 font-bold text-[#111b21] disabled:opacity-40">Salvar</button>
+            <input
+              type="password"
+              value={gmInput}
+              onChange={(e) => setGmInput(e.target.value)}
+              placeholder={gmPin ? 'Digite a senha do Mestre' : 'Crie uma senha (opcional)'}
+              className="w-full rounded-lg bg-[#2a3942] px-3 py-2 text-sm outline-none"
+            />
+            <div className="flex justify-end gap-2">
+              <button type="button" onClick={() => setGmModal(false)} className="rounded-lg bg-[#2a3942] px-3 py-1.5 text-xs font-semibold">Cancelar</button>
+              <button type="submit" className="rounded-lg bg-amber-500 px-4 py-1.5 text-xs font-bold text-slate-950">Entrar</button>
             </div>
           </form>
         </div>
