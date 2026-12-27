@@ -1,0 +1,208 @@
+{
+    "rules": {
+        "$other": {
+            ".read": false,
+            ".write": false
+        },
+        "rooms": {
+            "$room": {
+                "$other": {
+                    ".validate": false
+                },
+                ".read": "auth != null",
+                ".validate": "$room.matches(/^[A-Z0-9_-]{3,32}$/)",
+                ".write": false,
+                "activeId": {
+                    ".write": false
+                },
+                "characters": {
+                    "$charId": {
+                        "$other": {
+                            ".validate": false
+                        },
+                        ".validate": "newData.hasChildren(['id', 'name', 'cls', 'avatar', 'faceChosen', 'color', 'isNpc', 'attrs', 'hp', 'hpMax', 'pm', 'pmMax', 'pa', 'paMax']) && newData.child('id').val() === $charId && newData.child('hp').val() <= newData.child('hpMax').val() && newData.child('pm').val() <= newData.child('pmMax').val() && newData.child('pa').val() <= newData.child('paMax').val() && (!data.exists() || (newData.child('isNpc').val() === data.child('isNpc').val() && (!data.hasChild('ownerId') || newData.child('ownerId').val() === data.child('ownerId').val()) && (!data.hasChild('ownerUid') || newData.child('ownerUid').val() === data.child('ownerUid').val()) && (!newData.hasChild('ownerUid') || data.hasChild('ownerUid') || newData.child('ownerUid').val() === auth.uid)))",
+                        ".write": "auth != null",
+                        "attrs": {
+                            "$other": {
+                                ".validate": false
+                            },
+                            ".validate": "newData.hasChildren(['F', 'H', 'R', 'A', 'PdF'])",
+                            "A": {
+                                ".validate": "newData.isNumber() && newData.val() % 1 === 0 && newData.val() >= 0 && newData.val() <= 20"
+                            },
+                            "F": {
+                                ".validate": "newData.isNumber() && newData.val() % 1 === 0 && newData.val() >= 0 && newData.val() <= 20"
+                            },
+                            "H": {
+                                ".validate": "newData.isNumber() && newData.val() % 1 === 0 && newData.val() >= 0 && newData.val() <= 20"
+                            },
+                            "PdF": {
+                                ".validate": "newData.isNumber() && newData.val() % 1 === 0 && newData.val() >= 0 && newData.val() <= 20"
+                            },
+                            "R": {
+                                ".validate": "newData.isNumber() && newData.val() % 1 === 0 && newData.val() >= 0 && newData.val() <= 20"
+                            }
+                        },
+                        "avatar": {
+                            ".validate": "newData.isString() && newData.val().length >= 1 && newData.val().length <= 16"
+                        },
+                        "cls": {
+                            ".validate": "newData.isString() && (newData.val() === 'Guerreiro' || newData.val() === 'Ladino' || newData.val() === 'Feiticeiro' || newData.val() === 'Cavaleiro' || newData.val() === 'Mago')"
+                        },
+                        "color": {
+                            ".validate": "newData.isString() && (newData.val() === '#22c55e' || newData.val() === '#38bdf8' || newData.val() === '#ec4899' || newData.val() === '#14b8a6' || newData.val() === '#f97316' || newData.val() === '#6366f1' || newData.val() === '#f59e0b' || newData.val() === '#a855f7' || newData.val() === '#ef4444' || newData.val() === '#eab308')"
+                        },
+                        "faceChosen": {
+                            ".validate": "newData.isBoolean()"
+                        },
+                        "hp": {
+                            ".validate": "newData.isNumber() && newData.val() % 1 === 0 && newData.val() >= -1 && newData.val() <= 999"
+                        },
+                        "hpMax": {
+                            ".validate": "newData.isNumber() && newData.val() % 1 === 0 && newData.val() >= 1 && newData.val() <= 999"
+                        },
+                        "id": {
+                            ".validate": "newData.isString() && newData.val().length >= 1 && newData.val().length <= 64"
+                        },
+                        "isNpc": {
+                            ".validate": "newData.isBoolean()"
+                        },
+                        "name": {
+                            ".validate": "newData.isString() && newData.val().length >= 1 && newData.val().length <= 40"
+                        },
+                        "ownerId": {
+                            ".validate": "newData.isString() && newData.val().matches(/^[A-Za-z0-9_-]{1,64}$/)"
+                        },
+                        "ownerUid": {
+                            ".validate": "newData.isString() && newData.val().matches(/^[A-Za-z0-9_-]{1,64}$/)"
+                        },
+                        "pa": {
+                            ".validate": "newData.isNumber() && newData.val() % 1 === 0 && newData.val() >= 0 && newData.val() <= 999"
+                        },
+                        "paMax": {
+                            ".validate": "newData.isNumber() && newData.val() % 1 === 0 && newData.val() >= 0 && newData.val() <= 999"
+                        },
+                        "pm": {
+                            ".validate": "newData.isNumber() && newData.val() % 1 === 0 && newData.val() >= 0 && newData.val() <= 999"
+                        },
+                        "pmMax": {
+                            ".validate": "newData.isNumber() && newData.val() % 1 === 0 && newData.val() >= 0 && newData.val() <= 999"
+                        }
+                    }
+                },
+                "chars": {
+                    ".write": false
+                },
+                "createdAt": {
+                    ".validate": "newData.isNumber() && newData.val() > 0",
+                    ".write": "auth != null && !data.exists()"
+                },
+                "deletedCharacters": {
+                    "$charId": {
+                        ".validate": "newData.isNumber() && newData.val() > 0",
+                        ".write": "auth != null && !data.exists() && newData.exists()"
+                    }
+                },
+                "gmPin": {
+                    ".write": "auth != null && newData.exists() === false"
+                },
+                "gmPinHash": {
+                    ".validate": "newData.isString() && (newData.val().length === 0 || newData.val().matches(/^[a-f0-9]{64}$/) || newData.val().matches(/^fallback:[a-f0-9]+$/))",
+                    ".write": "auth != null && (!data.exists() || data.val() === '' || newData.val() === data.val() || root.child('rooms').child($room).child('gmPin').exists())"
+                },
+                "messages": {
+                    "$msgId": {
+                        "$other": {
+                            ".validate": false
+                        },
+                        ".validate": "newData.hasChildren(['id', 'author', 'avatar', 'hpText', 'rank', 'isNpc', 'color', 'kind', 'text', 'time', 'ts', 'createdAt']) && newData.child('id').val() === $msgId && (!newData.hasChild('authorUid') || newData.child('authorUid').val() === auth.uid)",
+                        ".write": "auth != null && !data.exists() && newData.exists()",
+                        "author": {
+                            ".validate": "newData.isString() && newData.val().length >= 1 && newData.val().length <= 60"
+                        },
+                        "authorUid": {
+                            ".validate": "newData.isString() && newData.val().matches(/^[A-Za-z0-9_-]{1,64}$/)"
+                        },
+                        "avatar": {
+                            ".validate": "newData.isString() && newData.val().length >= 1 && newData.val().length <= 16"
+                        },
+                        "charId": {
+                            ".validate": "newData.isString() && newData.val().matches(/^[A-Za-z0-9_-]{1,64}$/)"
+                        },
+                        "color": {
+                            ".validate": "newData.isString() && (newData.val() === '#22c55e' || newData.val() === '#38bdf8' || newData.val() === '#ec4899' || newData.val() === '#14b8a6' || newData.val() === '#f97316' || newData.val() === '#6366f1' || newData.val() === '#f59e0b' || newData.val() === '#a855f7' || newData.val() === '#ef4444' || newData.val() === '#eab308' || newData.val() === '#f5d487')"
+                        },
+                        "createdAt": {
+                            ".validate": "newData.isNumber() && newData.val() > 0 && newData.val() <= now + 60000"
+                        },
+                        "hpText": {
+                            ".validate": "newData.isString() && newData.val().length <= 20"
+                        },
+                        "id": {
+                            ".validate": "newData.isString() && newData.val().length >= 1 && newData.val().length <= 64"
+                        },
+                        "isNpc": {
+                            ".validate": "newData.isBoolean()"
+                        },
+                        "kind": {
+                            ".validate": "newData.isString() && (newData.val() === 'chat' || newData.val() === 'roll' || newData.val() === 'spell' || newData.val() === 'crit' || newData.val() === 'zero' || newData.val() === 'ko' || newData.val() === 'dead' || newData.val() === 'revive' || newData.val() === 'armor' || newData.val() === 'narrate' || newData.val() === 'system' || newData.val() === 'clear')"
+                        },
+                        "ownerId": {
+                            ".validate": "newData.isString() && newData.val().matches(/^[A-Za-z0-9_-]{1,64}$/)"
+                        },
+                        "rank": {
+                            ".validate": "newData.isString() && newData.val().length <= 40"
+                        },
+                        "text": {
+                            ".validate": "newData.isString() && newData.val().length >= 1 && newData.val().length <= 500"
+                        },
+                        "time": {
+                            ".validate": "newData.isString() && newData.val().length <= 10"
+                        },
+                        "ts": {
+                            ".validate": "newData.isNumber() && newData.val() > 0"
+                        }
+                    },
+                    ".indexOn": [
+                        "createdAt"
+                    ]
+                },
+                "msgs": {
+                    ".write": false
+                },
+                "presence": {
+                    "$uid": {
+                        "$session": {
+                            "$other": {
+                                ".validate": false
+                            },
+                            ".validate": "newData.hasChildren(['online', 'at']) && newData.child('online').val() === true",
+                            ".write": "auth != null && $uid === auth.uid",
+                            "at": {
+                                ".validate": "newData.isNumber() && newData.val() > 0 && newData.val() <= now + 60000"
+                            },
+                            "online": {
+                                ".validate": "newData.isBoolean() && newData.val() === true"
+                            }
+                        }
+                    }
+                },
+                "scene": {
+                    ".write": false
+                },
+                "sceneId": {
+                    ".validate": "newData.isString() && (newData.val() === 'castle' || newData.val() === 'forest' || newData.val() === 'cave' || newData.val() === 'village' || newData.val() === 'cemetery')",
+                    ".write": "auth != null"
+                },
+                "schemaVersion": {
+                    ".validate": "newData.isNumber() && newData.val() === 2",
+                    ".write": "auth != null && newData.val() === 2 && (!data.exists() || data.val() === 2)"
+                },
+                "updatedAt": {
+                    ".validate": "newData.isNumber() && newData.val() > 0",
+                    ".write": "auth != null"
+                }
+            }
+        }
+    }
+}

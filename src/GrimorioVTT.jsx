@@ -1,8 +1,71 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { initializeApp, getApps } from 'firebase/app';
-import { getDatabase, onValue, ref, set } from 'firebase/database';
-import { Crown, Dices, Plus, Send, Share2, Trash2, UserPlus, Wifi, X } from 'lucide-react';
+import {
+  get,
+  getDatabase,
+  limitToFirst,
+  limitToLast,
+  onDisconnect,
+  onValue,
+  orderByChild,
+  query,
+  ref,
+  runTransaction,
+  serverTimestamp,
+  set,
+  update,
+} from 'firebase/database';
+import { getAuth, onAuthStateChanged, signInAnonymously } from 'firebase/auth';
+import {
+  ATTR_KEYS,
+  CLASSES,
+  COLORS,
+  LIMITS,
+  MSG_PAGE_SIZE,
+  NPC_AVATARS,
+  NPC_COLORS,
+  PLAYER_AVATARS,
+  SCHEMA_VERSION,
+  clamp,
+  d6,
+  generateRoomCode,
+  isOwnChar,
+  isPredictableRoomCode,
+  mergeCharacters,
+  mergeMessages,
+  normalizeChar,
+  normalizeMsg,
+  normalizeRoomCode,
+  pick,
+  serializeChar,
+  serializeMsg,
+  toArray,
+  uid,
+  validateChar,
+  validateMsg,
+} from './lib/model.js';
+import {
+  Crown,
+  Dices,
+  Droplets,
+  Heart,
+  MessageCircle,
+  Plus,
+  ScrollText,
+  Send,
+  Share2,
+  Shield,
+  Sparkles,
+  Trash2,
+  UserPlus,
+  Users,
+  Wifi,
+  X,
+} from 'lucide-react';
 
+// Configuração pública do Firebase já usada pelo app publicado.
+// A proteção real dos dados depende das regras do Realtime Database
+// (idealmente com Firebase Auth) — veja o README.
 const FIREBASE_CONFIG = {
   apiKey: 'AIzaSyC2KPlvqH-ru5OVfmzGNgfhrRC_XlV4SwM',
   authDomain: 'grimorio-vtt-43f2b.firebaseapp.com',
@@ -13,35 +76,143 @@ const FIREBASE_CONFIG = {
   appId: '1:299426889482:web:8021232ab58e3f3d2804f3',
 };
 
-const CLASSES = ['Guerreiro', 'Cavaleiro', 'Mago'];
 const RANKS = {
   Guerreiro: [[12, 'General'], [10, 'Capitão'], [7, 'Sargento'], [5, 'Guarda']],
+  Ladino: [[12, 'Mestre das Sombras'], [10, 'Assassino'], [7, 'Batedor'], [5, 'Furtivo']],
+  Feiticeiro: [[12, 'Arquimago'], [10, 'Mestre Arcano'], [7, 'Adepto'], [5, 'Aprendiz']],
   Cavaleiro: [[12, 'Grão-Mestre'], [10, 'Paladino'], [7, 'Cavaleiro'], [5, 'Escudeiro']],
   Mago: [[12, 'Arquimago'], [10, 'Mestre Arcano'], [7, 'Adepto'], [5, 'Aprendiz']],
 };
-const COLORS = ['#22c55e', '#38bdf8', '#f59e0b', '#a855f7', '#ec4899', '#14b8a6'];
-const RANDOM_NAMES = ['Aragorn', 'Gandalf', 'Legolas', 'Jon Snow', 'Arya Stark', 'Tyrion', 'Pedro Pevensie', 'Lucy Pevensie', 'Aslan'];
+const CLASS_ATTRS = {
+  Guerreiro: { F: 2, H: 1, R: 1, A: 1, PdF: 0 },
+  Ladino: { F: 1, H: 2, R: 1, A: 0, PdF: 1 },
+  Feiticeiro: { F: 0, H: 1, R: 1, A: 1, PdF: 2 },
+  Cavaleiro: { F: 2, H: 0, R: 2, A: 1, PdF: 0 },
+  Mago: { F: 0, H: 1, R: 1, A: 1, PdF: 2 },
+};
+const SPELLS_BY_CLASS = {
+  Guerreiro: [
+    { name: 'Golpe Demolidor', cost: 1, effect: 'Impacto pesado que racha a guarda.' },
+    { name: 'Grito de Guerra', cost: 2, effect: 'Onda de choque intimidadora.' },
+    { name: 'Fúria do Titã', cost: 3, effect: 'Golpe devastador de aço.' },
+  ],
+  Ladino: [
+    { name: 'Flecha Precisa', cost: 1, effect: 'Disparo certeiro à distância.' },
+    { name: 'Lâmina das Sombras', cost: 2, effect: 'Ataque furtivo pelas costas.' },
+    { name: 'Chuva de Virotes', cost: 3, effect: 'Rajada letal em sequência.' },
+  ],
+  Feiticeiro: [
+    { name: 'Mísseis Arcanos', cost: 1, effect: 'Projéteis mágicos teleguiados.' },
+    { name: 'Pulso de Cajado', cost: 2, effect: 'Descarga arcana concentrada.' },
+    { name: 'Cataclismo Ígneo', cost: 3, effect: 'Explosão de fogo avassaladora.' },
+  ],
+  Cavaleiro: [
+    { name: 'Golpe Demolidor', cost: 1, effect: 'Impacto pesado que racha a guarda.' },
+    { name: 'Grito de Guerra', cost: 2, effect: 'Onda de choque intimidadora.' },
+    { name: 'Fúria do Titã', cost: 3, effect: 'Golpe devastador de aço.' },
+  ],
+  Mago: [
+    { name: 'Mísseis Arcanos', cost: 1, effect: 'Projéteis mágicos teleguiados.' },
+    { name: 'Pulso de Cajado', cost: 2, effect: 'Descarga arcana concentrada.' },
+    { name: 'Cataclismo Ígneo', cost: 3, effect: 'Explosão de fogo avassaladora.' },
+  ],
+};
+const ACTION_PHRASES = {
+  F: [
+    'Avança com o peso do corpo e desfere o golpe.',
+    'Mira na abertura da guarda e ataca.',
+    'Desce a lâmina com um rugido contido.',
+    'Investe de ombro baixo buscando quebrar o equilíbrio.',
+  ],
+  PdF: [
+    'Solta o ataque à distância com precisão.',
+    'Canaliza o disparo contra o alvo.',
+    'Alinha a mira e dispara sem hesitar.',
+    'Liberdade de fogo — o projétil corta o ar.',
+  ],
+  A: [
+    'Ergue a defesa e absorve o impacto.',
+    'Trava a postura para aparar o golpe.',
+    'Coloca o escudo na linha exata do impacto.',
+    'Amortece a pancada com o aço.',
+  ],
+  H: [
+    'Desvia no último instante com agilidade.',
+    'Gira para fora da linha de ataque.',
+    'Salta para trás escapando do alcance.',
+    'Finta o ritmo e desliza pelo flanco.',
+  ],
+  SPELL: [
+    'Invoca runas antigas e dispara a técnica.',
+    'A mana estala nos dedos ao liberar o feitiço.',
+    'O grimório arde em luz enquanto o ataque parte.',
+  ],
+  D6: [
+    'O dado rola sobre a mesa em silêncio.',
+    'A sorte decide o próximo lance.',
+    'Um giro seco do cubo define o resultado.',
+  ],
+};
+const NO_PM_MSGS = [
+  'Tenta canalizar mana, mas só resta faísca vazia!',
+  'O grimório silencia — não há PM suficiente!',
+];
+const KO_MSGS = [
+  'Caiu de joelhos e desmaiou no campo de batalha!',
+  'Sem forças para continuar de pé, desabou inconsciente!',
+];
+const DEAD_MSGS = [
+  'Seu último suspiro ecoou pela masmorra... está morto!',
+  'Sucumbiu aos ferimentos fatais.',
+];
+const REVIVE_MSGS = ['Abriu os olhos com um suspiro e levantou-se!'];
+const ARMOR_BROKEN_MSGS = [
+  'As placas estilhaçam e a armadura se parte ao meio!',
+  'Um impacto seco racha o aço — a armadura quebrou!',
+];
+const SCENES = [
+  { id: 'castle', name: 'Castelo', icon: '🏰', bg: 'radial-gradient(circle at 50% 12%, rgba(129,140,248,0.18), transparent 55%), #0b141a' },
+  { id: 'forest', name: 'Floresta', icon: '🌲', bg: 'radial-gradient(circle at 50% 12%, rgba(34,197,94,0.16), transparent 55%), #091510' },
+  { id: 'cave', name: 'Caverna', icon: '🕳️', bg: 'radial-gradient(circle at 50% 45%, rgba(56,189,248,0.16), transparent 60%), #070d14' },
+  { id: 'village', name: 'Vila Medieval', icon: '🏘️', bg: 'radial-gradient(circle at 50% 12%, rgba(245,158,11,0.18), transparent 55%), #16100b' },
+  { id: 'cemetery', name: 'Cemitério', icon: '🪦', bg: 'radial-gradient(circle at 50% 12%, rgba(148,163,184,0.16), transparent 55%), #0b0e14' },
+];
+const RANDOM_NAMES = ['Aldric', 'Kael', 'Thorin', 'Dorian', 'Aragorn', 'Garrick', 'Cedric', 'Bram', 'Gandalf', 'Legolas', 'Arya Stark'];
 const NPCS = [
-  { name: 'Soldado Goblin', attrs: { F: 1, H: 2, R: 1, A: 0, PdF: 1 }, hpMax: 5 },
-  { name: 'Guerreiro Goblin', attrs: { F: 2, H: 2, R: 1, A: 1, PdF: 0 }, hpMax: 7 },
-  { name: 'Goblin Xamã', attrs: { F: 0, H: 2, R: 1, A: 0, PdF: 2 }, hpMax: 6 },
-  { name: 'Soldado Orc', attrs: { F: 2, H: 1, R: 2, A: 1, PdF: 0 }, hpMax: 9 },
-  { name: 'Guerreiro Orc', attrs: { F: 3, H: 1, R: 2, A: 1, PdF: 0 }, hpMax: 11 },
-  { name: 'General Orc', attrs: { F: 3, H: 2, R: 3, A: 2, PdF: 0 }, hpMax: 15 },
-  { name: 'Guerreiro Esqueleto', attrs: { F: 2, H: 1, R: 2, A: 1, PdF: 0 }, hpMax: 8 },
-  { name: 'Mago do Caos', attrs: { F: 0, H: 2, R: 2, A: 0, PdF: 3 }, hpMax: 9 },
+  { name: 'Soldado Goblin', attrs: { F: 1, H: 2, R: 1, A: 0, PdF: 1 }, hpMax: 5, avatar: '👹' },
+  { name: 'Guerreiro Goblin', attrs: { F: 2, H: 2, R: 1, A: 1, PdF: 0 }, hpMax: 7, avatar: '👹' },
+  { name: 'Goblin Xamã', attrs: { F: 0, H: 2, R: 1, A: 0, PdF: 2 }, hpMax: 6, avatar: '🧙' },
+  { name: 'Soldado Orc', attrs: { F: 2, H: 1, R: 2, A: 1, PdF: 0 }, hpMax: 9, avatar: '👹' },
+  { name: 'Guerreiro Orc', attrs: { F: 3, H: 1, R: 2, A: 1, PdF: 0 }, hpMax: 11, avatar: '👹' },
+  { name: 'General Orc', attrs: { F: 3, H: 2, R: 3, A: 2, PdF: 0 }, hpMax: 15, avatar: '👹' },
+  { name: 'Guerreiro Esqueleto', attrs: { F: 2, H: 1, R: 2, A: 1, PdF: 0 }, hpMax: 8, avatar: '💀' },
+  { name: 'Mago do Caos', attrs: { F: 0, H: 2, R: 2, A: 0, PdF: 3 }, hpMax: 9, avatar: '🧛🏾' },
+  { name: 'Esqueleto', attrs: { F: 2, H: 1, R: 1, A: 1, PdF: 0 }, hpMax: 5, avatar: '💀' },
+  { name: 'Orc Guerreiro', attrs: { F: 3, H: 1, R: 2, A: 1, PdF: 0 }, hpMax: 10, avatar: '👹' },
 ];
 
-const sumA = (a = {}) => Object.values(a).reduce((s, v) => s + (Number(v) || 0), 0);
+const sumA = (a = {}) => ATTR_KEYS.reduce((s, k) => s + (Number(a?.[k]) || 0), 0);
 const getRank = (cls, pts) => (RANKS[cls] || RANKS.Guerreiro).find(([min]) => pts >= min)?.[1] || 'Recruta';
-const d6 = () => Math.floor(Math.random() * 6) + 1;
 const nowT = () => new Date().toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
-const pick = (arr) => arr[Math.floor(Math.random() * arr.length)];
 
 const INIT_CHARS = [
-  { id: 'c1', name: 'Aragorn', cls: 'Guerreiro', color: '#22c55e', isNpc: false, attrs: { F: 2, H: 1, R: 1, A: 1, PdF: 0 }, hp: 10, hpMax: 10 },
-  { id: 'npc1', name: 'Soldado Goblin', cls: 'Guerreiro', color: '#ef4444', isNpc: true, attrs: { F: 1, H: 2, R: 1, A: 0, PdF: 1 }, hp: 5, hpMax: 5 },
+  normalizeChar({ id: 'c1', name: 'Aldric', cls: 'Guerreiro', avatar: '🧔🏻', color: '#22c55e', isNpc: false, attrs: { F: 2, H: 1, R: 2, A: 1, PdF: 1 }, hp: 10, hpMax: 10 }),
+  normalizeChar({ id: 'npc1', name: 'Esqueleto', cls: 'Guerreiro', avatar: '💀', color: '#ef4444', isNpc: true, attrs: { F: 2, H: 1, R: 1, A: 1, PdF: 0 }, hp: 5, hpMax: 5 }),
+  normalizeChar({ id: 'npc2', name: 'Orc Guerreiro', cls: 'Guerreiro', avatar: '👹', color: '#a855f7', isNpc: true, attrs: { F: 3, H: 1, R: 2, A: 1, PdF: 0 }, hp: 10, hpMax: 10 }),
 ];
+const welcomeMsg = () => normalizeMsg({
+  id: uid('m'),
+  author: 'Narrador (GM)',
+  avatar: '📜',
+  hpText: 'PV -',
+  rank: 'Mestre',
+  isNpc: true,
+  color: '#f5d487',
+  kind: 'narrate',
+  text: 'As portas do Grimório se abrem. Prepare sua ficha e aguarde a narração.',
+  time: nowT(),
+  ts: Date.now(),
+});
 
 const hasValidConfig =
   !FIREBASE_CONFIG.apiKey.startsWith('COLE_AQUI') &&
@@ -50,8 +221,7 @@ const hasValidConfig =
 function getRoomFromUrl() {
   try {
     const params = new URLSearchParams(window.location.search);
-    const raw = (params.get('room') || 'GRIM01').toUpperCase().replace(/[^A-Z0-9_-]/g, '');
-    return raw || 'GRIM01';
+    return normalizeRoomCode(params.get('room')) || 'GRIM01';
   } catch {
     return 'GRIM01';
   }
@@ -62,7 +232,7 @@ function getPlayerId() {
     const key = 'grimorio_vtt_player_id';
     let id = localStorage.getItem(key);
     if (!id) {
-      id = 'p_' + Date.now() + '_' + Math.random().toString(36).slice(2, 8);
+      id = uid('p');
       localStorage.setItem(key, id);
     }
     return id;
@@ -71,138 +241,477 @@ function getPlayerId() {
   }
 }
 
+function getDraft(roomCode) {
+  try {
+    return localStorage.getItem(`grimorio_vtt_draft_${roomCode}`) || '';
+  } catch {
+    return '';
+  }
+}
+
+// Hash do PIN do GM. Isto NÃO é segurança de verdade: o hash fica legível
+// no banco e um PIN curto pode ser quebrado por força bruta. Proteção real
+// exige Firebase Auth + regras do banco (fora do escopo desta atualização).
+async function hashPin(pin, roomCode) {
+  const str = `grimorio_vtt_gm:${roomCode}:${String(pin || '')}`;
+  try {
+    if (window.crypto?.subtle && window.TextEncoder) {
+      const buf = new TextEncoder().encode(str);
+      const digest = await window.crypto.subtle.digest('SHA-256', buf);
+      return Array.from(new Uint8Array(digest)).map((b) => b.toString(16).padStart(2, '0')).join('');
+    }
+  } catch {}
+  let h1 = 0x811c9dc5;
+  let h2 = 0x01000193;
+  for (let i = 0; i < str.length; i += 1) {
+    h1 = Math.imul(h1 ^ str.charCodeAt(i), 0x01000193) >>> 0;
+    h2 = Math.imul(h2 + str.charCodeAt(i), 0x85ebca6b) >>> 0;
+  }
+  return `fallback:${h1.toString(16)}${h2.toString(16)}`;
+}
+
 export default function GrimorioVTT() {
   const [roomCode, setRoomCode] = useState(getRoomFromUrl);
   const [playerId] = useState(getPlayerId);
+  const [view, setView] = useState('chat');
   const [gm, setGm] = useState(false);
-  const [gmPin, setGmPin] = useState('');
+  const [gmMode, setGmMode] = useState('narrate');
+  const [gmPinPlain, setGmPinPlain] = useState('');
+  const [gmPinHash, setGmPinHash] = useState('');
   const [gmModal, setGmModal] = useState(false);
   const [gmInput, setGmInput] = useState('');
-  const [chars, setChars] = useState(INIT_CHARS);
-  const [activeId, setActiveId] = useState('c1');
-  const [msgs, setMsgs] = useState([
-    { id: 'm0', author: 'Mestre', hpText: 'PV -', rank: 'Mestre', isNpc: true, color: '#ef4444', text: 'Mesa iniciada.', time: nowT() },
-  ]);
+  const [gmError, setGmError] = useState('');
+  const [chars, setChars] = useState([]);
+  const [msgs, setMsgs] = useState([]);
+  const [sceneId, setSceneId] = useState('castle');
+  const [sceneBanner, setSceneBanner] = useState('');
+  const [activeId, setActiveId] = useState('');
   const [onlineStatus, setOnlineStatus] = useState(hasValidConfig ? 'conectando' : 'local');
-  const [text, setText] = useState('');
+  const [connected, setConnected] = useState(false);
+  const [authStatus, setAuthStatus] = useState(hasValidConfig ? 'pending' : 'unavailable');
+  const [authUid, setAuthUid] = useState(null);
+  const [syncError, setSyncError] = useState('');
+  const [roomLoaded, setRoomLoaded] = useState(false);
+  const [presenceCount, setPresenceCount] = useState(0);
+  const [msgLimit, setMsgLimit] = useState(MSG_PAGE_SIZE);
+  const [hasOlderMsgs, setHasOlderMsgs] = useState(false);
+  const [text, setText] = useState(() => getDraft(getRoomFromUrl()));
+  const [showSpecials, setShowSpecials] = useState(false);
+  const [notice, setNotice] = useState('');
   const [modal, setModal] = useState(false);
   const [editId, setEditId] = useState(null);
-  const [form, setForm] = useState({ name: '', cls: 'Guerreiro', color: COLORS[0], attrs: { F: 1, H: 1, R: 1, A: 1, PdF: 0 } });
+  const [form, setForm] = useState({ name: '', cls: 'Guerreiro', color: COLORS[0], avatar: PLAYER_AVATARS[0], isNpc: false, attrs: { ...CLASS_ATTRS.Guerreiro } });
+  const [deleteId, setDeleteId] = useState(null);
   const [roomModal, setRoomModal] = useState(false);
   const [roomInput, setRoomInput] = useState('');
+
   const endRef = useRef(null);
-  const skipNextSyncRef = useRef(false);
+  const charsRef = useRef(chars);
   const msgsRef = useRef(msgs);
+  const remoteCharIdsRef = useRef(new Set());
+  const schemaUpgradedRef = useRef('');
+  const initAttemptedRef = useRef('');
+  const slicesRef = useRef({ legacyChars: [], charMap: {}, deleted: {}, legacyMsgs: [], newMsgs: [] });
+  const pendingMsgIdsRef = useRef(new Set());
+  const localJoinRef = useRef(null);
   const joinedRoomRef = useRef('');
+  const prevSceneRef = useRef(null);
+  const noticeTimerRef = useRef(null);
+  const bannerTimerRef = useRef(null);
+  const sessionIdRef = useRef(uid('s'));
+  const draftRoomRef = useRef(getRoomFromUrl());
 
-  useEffect(() => {
-    msgsRef.current = msgs;
-  }, [msgs]);
+  useEffect(() => { charsRef.current = chars; }, [chars]);
+  useEffect(() => { msgsRef.current = msgs; }, [msgs]);
 
-  const dbRef = useMemo(() => {
+  const firebase = useMemo(() => {
     if (!hasValidConfig) return null;
     try {
       const app = getApps().length ? getApps()[0] : initializeApp(FIREBASE_CONFIG);
       const db = getDatabase(app);
-      return ref(db, 'rooms/' + roomCode);
+      let auth = null;
+      try { auth = getAuth(app); } catch { auth = null; }
+      return { db, auth, roomRef: ref(db, `rooms/${roomCode}`) };
     } catch {
       return null;
     }
   }, [roomCode]);
 
-  useEffect(() => {
-    const localKey = 'grimorio_vtt_wa_v1_' + roomCode;
+  const showNotice = (msg) => {
+    setNotice(msg);
+    clearTimeout(noticeTimerRef.current);
+    noticeTimerRef.current = setTimeout(() => setNotice(''), 2400);
+  };
 
-    if (!dbRef) {
-      setOnlineStatus('local');
-      try {
-        const s = JSON.parse(localStorage.getItem(localKey) || 'null');
-        if (s?.chars?.length) {
-          setChars(s.chars);
-          setMsgs(s.msgs || []);
-          setActiveId(s.activeId || s.chars[0].id);
+  const showSceneBanner = (scene) => {
+    setSceneBanner(`${scene.icon} Cenário: ${scene.name}`);
+    clearTimeout(bannerTimerRef.current);
+    bannerTimerRef.current = setTimeout(() => setSceneBanner(''), 3000);
+  };
+
+  // Login anônimo: identidade estável por navegador/aparelho, sem senha.
+  // Se o provedor ainda não foi ativado no console do Firebase, o app
+  // continua funcionando no modo antigo e avisa — não quebra.
+  useEffect(() => {
+    if (!firebase) { setAuthStatus('unavailable'); return undefined; }
+    if (!firebase.auth) { setAuthStatus('unavailable'); return undefined; }
+    let cancelled = false;
+    const unsub = onAuthStateChanged(firebase.auth, (user) => {
+      if (user && !cancelled) { setAuthUid(user.uid); setAuthStatus('ready'); }
+    });
+    signInAnonymously(firebase.auth)
+      .then((cred) => { if (!cancelled) { setAuthUid(cred.user.uid); setAuthStatus('ready'); } })
+      .catch((err) => {
+        if (cancelled) return;
+        const code = String(err?.code || '');
+        if (code.includes('operation-not-allowed') || code.includes('admin-restricted')) {
+          setAuthStatus('unavailable');
+        } else {
+          setAuthStatus('error');
+          setSyncError('Não consegui fazer o login anônimo. Verifique a conexão e recarregue.');
         }
-      } catch {}
+      });
+    return () => { cancelled = true; unsub(); };
+  }, [firebase]);
+
+  // Status real de conexão (não finge "Online" sem socket).
+  useEffect(() => {
+    if (!firebase) { setConnected(false); return undefined; }
+    const unsub = onValue(ref(firebase.db, '.info/connected'), (snap) => {
+      setConnected(snap.val() === true);
+    }, () => setConnected(false));
+    return () => unsub();
+  }, [firebase]);
+
+  useEffect(() => {
+    if (!firebase) setOnlineStatus('local');
+    else if (syncError) setOnlineStatus('erro');
+    else if (!connected) setOnlineStatus(roomLoaded ? 'offline' : 'conectando');
+    else setOnlineStatus(roomLoaded ? 'online' : 'conectando');
+  }, [firebase, connected, roomLoaded, syncError]);
+
+  // Rascunho do chat preservado por sala.
+  useEffect(() => {
+    if (draftRoomRef.current !== roomCode) return;
+    try { localStorage.setItem(`grimorio_vtt_draft_${roomCode}`, text); } catch {}
+  }, [text, roomCode]);
+
+  const canSync = Boolean(firebase && roomLoaded && authStatus !== 'pending');
+  const reportWriteError = (err) => {
+    const code = String(err?.code || err?.message || '');
+    if (code.includes('PERMISSION_DENIED') || code.includes('permission')) {
+      setSyncError('Sem permissão para gravar nesta sala. Se as regras novas já foram aplicadas, ative o login anônimo no Firebase e recarregue.');
+    } else {
+      setSyncError('Falha ao sincronizar. Sua alteração ficou neste aparelho; verifique a conexão.');
+    }
+  };
+
+  // Troca de sala: limpa o estado para nunca escrever dados da sala
+  // anterior na nova, e restaura a ficha selecionada localmente.
+  useEffect(() => {
+    setRoomLoaded(false);
+    setGm(false);
+    setGmMode('narrate');
+    setView('chat');
+    setChars([]);
+    setMsgs([]);
+    setSceneId('castle');
+    setGmPinPlain('');
+    setGmPinHash('');
+    setPresenceCount(0);
+    setShowSpecials(false);
+    setSyncError('');
+    setMsgLimit(MSG_PAGE_SIZE);
+    setHasOlderMsgs(false);
+    draftRoomRef.current = roomCode;
+    setText(getDraft(roomCode));
+    slicesRef.current = { legacyChars: [], charMap: {}, deleted: {}, legacyMsgs: [], newMsgs: [] };
+    remoteCharIdsRef.current = new Set();
+    pendingMsgIdsRef.current = new Set();
+    localJoinRef.current = null;
+    joinedRoomRef.current = '';
+    prevSceneRef.current = null;
+    try {
+      setActiveId(localStorage.getItem(`grimorio_vtt_active_${roomCode}`) || '');
+    } catch {
+      setActiveId('');
+    }
+  }, [roomCode]);
+
+  // Seleção de ficha é local de cada jogador (não sincroniza mais).
+  useEffect(() => {
+    try {
+      if (activeId) localStorage.setItem(`grimorio_vtt_active_${roomCode}`, activeId);
+    } catch {}
+  }, [activeId, roomCode]);
+
+  // Recompõe fichas/mensagens a partir das fatias (legado + novo).
+  const recomputeChars = () => {
+    const sl = slicesRef.current;
+    remoteCharIdsRef.current = new Set(Object.keys(sl.charMap || {}));
+    const merged = mergeCharacters(sl.legacyChars, sl.charMap, sl.deleted);
+    if (JSON.stringify(merged) !== JSON.stringify(charsRef.current)) setChars(merged);
+    return merged;
+  };
+
+  const recomputeMsgs = () => {
+    const sl = slicesRef.current;
+    const merged = mergeMessages(sl.legacyMsgs, sl.newMsgs);
+    const mergedIds = new Set(merged.map((m) => m.id));
+    pendingMsgIdsRef.current.forEach((id) => {
+      if (mergedIds.has(id)) pendingMsgIdsRef.current.delete(id);
+    });
+    const pendingLocal = msgsRef.current.filter(
+      (m) => pendingMsgIdsRef.current.has(m.id) && !mergedIds.has(m.id)
+    );
+    const pendingClear = pendingLocal.find((m) => m.kind === 'clear');
+    if (pendingClear) {
+      const next = [{ ...pendingClear, kind: 'narrate' }];
+      if (JSON.stringify(next) !== JSON.stringify(msgsRef.current)) setMsgs(next);
+      return;
+    }
+    const joinLocal =
+      localJoinRef.current && localJoinRef.current.expires > Date.now() && !mergedIds.has(localJoinRef.current.msg.id)
+        ? [localJoinRef.current.msg]
+        : [];
+    const next = [...merged, ...pendingLocal, ...joinLocal];
+    if (JSON.stringify(next) !== JSON.stringify(msgsRef.current)) setMsgs(next);
+  };
+
+  const loadLocalCache = () => {
+    try {
+      const cached = JSON.parse(localStorage.getItem(`grimorio_vtt_wa_v1_${roomCode}`) || 'null');
+      if (cached && charsRef.current.length === 0) {
+        setChars(toArray(cached.chars).map(normalizeChar));
+        setMsgs(toArray(cached.msgs).map(normalizeMsg));
+        if (['castle', 'forest', 'cave', 'village', 'cemetery'].includes(cached.sceneId)) setSceneId(cached.sceneId);
+        if (cached.gmPinHash) setGmPinHash(cached.gmPinHash);
+      }
+    } catch {}
+  };
+
+  // Assinatura da sala em fatias: leitura dupla (legado + novo), sem
+  // baixar a sala inteira. Espera a tentativa de login anônimo para não
+  // assinar sem auth e tomar PERMISSION_DENIED com as regras novas.
+  useEffect(() => {
+    if (!firebase) {
+      loadLocalCache();
+      setRoomLoaded(true);
       return undefined;
     }
+    if (authStatus === 'pending') return undefined;
 
-    setOnlineStatus('conectando');
-    const unsub = onValue(
-      dbRef,
-      (snap) => {
-        const data = snap.val();
-        if (data && Array.isArray(data.chars) && data.chars.length > 0) {
-          skipNextSyncRef.current = true;
-          setChars(data.chars);
-          setMsgs(Array.isArray(data.msgs) ? data.msgs : []);
-          if (data.gmPin !== undefined) setGmPin(data.gmPin || '');
-          if (data.activeId) setActiveId(data.activeId);
+    const roomPath = `rooms/${roomCode}`;
+    const onError = (err) => {
+      const code = String(err?.code || err?.message || '');
+      if (code.includes('PERMISSION_DENIED') || code.includes('permission')) {
+        setSyncError('Sem permissão para ler esta sala. Ative o login anônimo no console do Firebase (Authentication) e recarregue a página.');
+      } else {
+        setSyncError('Erro ao sincronizar com a sala. Mostrando a última cópia deste aparelho.');
+      }
+      loadLocalCache();
+      setRoomLoaded(true);
+    };
 
+    let firstCharsLoad = true;
+    const unsubs = [
+      onValue(ref(firebase.db, `${roomPath}/chars`), (snap) => {
+        slicesRef.current.legacyChars = toArray(snap.val());
+        recomputeChars();
+      }, onError),
+      onValue(ref(firebase.db, `${roomPath}/characters`), (snap) => {
+        setSyncError('');
+        slicesRef.current.charMap = snap.val() || {};
+        const merged = recomputeChars();
+        setRoomLoaded(true);
+        if (firstCharsLoad) {
+          firstCharsLoad = false;
           if (joinedRoomRef.current !== roomCode) {
             joinedRoomRef.current = roomCode;
-            const myChar = data.chars.find((c) => !c.isNpc && c.ownerId === playerId);
-            const who = myChar ? myChar.name : 'Um aventureiro';
-            const joinId = 'join_' + Date.now() + '_' + Math.random().toString(36).slice(2, 6);
-            setMsgs((p) => [
-              ...p,
-              {
-                id: joinId,
-                author: 'Sistema',
-                hpText: 'Sala ' + roomCode,
-                rank: 'Aviso',
-                isNpc: true,
-                color: '#38bdf8',
-                text: who + ' entrou na mesa.',
-                time: nowT(),
-              },
-            ]);
+            const myChar = merged.find((c) => isOwnChar(c, { uid: authUid, playerId }));
+            const joinMsg = normalizeMsg({
+              id: uid('join'),
+              author: 'Sistema',
+              avatar: '👋',
+              hpText: `Sala ${roomCode}`,
+              rank: 'Aviso',
+              isNpc: true,
+              color: '#38bdf8',
+              kind: 'system',
+              text: `${myChar ? myChar.name : 'Um aventureiro'} entrou na mesa.`,
+              time: nowT(),
+              ts: Date.now(),
+            });
+            localJoinRef.current = { msg: joinMsg, expires: Date.now() + 5000 };
+            setMsgs((prev) => (prev.some((m) => m.id === joinMsg.id) ? prev : [...prev, joinMsg]));
             setTimeout(() => {
-              setMsgs((p) => p.filter((m) => m.id !== joinId));
+              if (localJoinRef.current?.msg.id === joinMsg.id) localJoinRef.current = null;
+              setMsgs((prev) => prev.filter((m) => m.id !== joinMsg.id));
             }, 5000);
-            skipNextSyncRef.current = false;
           }
-        } else {
-          joinedRoomRef.current = roomCode;
-          set(dbRef, {
-            chars: INIT_CHARS,
-            msgs: msgsRef.current,
-            activeId,
-            gmPin: '',
-            updatedAt: Date.now(),
-          }).catch(() => {});
         }
-        setOnlineStatus('online');
-      },
-      () => {
-        setOnlineStatus('local');
-      }
-    );
+      }, onError),
+      onValue(ref(firebase.db, `${roomPath}/deletedCharacters`), (snap) => {
+        slicesRef.current.deleted = snap.val() || {};
+        recomputeChars();
+      }, onError),
+      onValue(ref(firebase.db, `${roomPath}/msgs`), (snap) => {
+        slicesRef.current.legacyMsgs = toArray(snap.val());
+        recomputeMsgs();
+      }, onError),
+      onValue(ref(firebase.db, `${roomPath}/sceneId`), (snap) => {
+        const remoteScene = ['castle', 'forest', 'cave', 'village', 'cemetery'].includes(snap.val())
+          ? snap.val()
+          : 'castle';
+        if (prevSceneRef.current && prevSceneRef.current !== remoteScene) {
+          const sc = SCENES.find((x) => x.id === remoteScene);
+          if (sc) showSceneBanner(sc);
+        }
+        prevSceneRef.current = remoteScene;
+        setSceneId(remoteScene);
+      }, onError),
+      onValue(ref(firebase.db, `${roomPath}/gmPinHash`), (snap) => {
+        setGmPinHash(typeof snap.val() === 'string' ? snap.val() : '');
+      }, onError),
+      onValue(ref(firebase.db, `${roomPath}/gmPin`), (snap) => {
+        setGmPinPlain(typeof snap.val() === 'string' ? snap.val() : '');
+      }, onError),
+      onValue(ref(firebase.db, `${roomPath}/presence`), (snap) => {
+        const data = snap.val();
+        let count = 0;
+        if (data && typeof data === 'object') {
+          Object.values(data).forEach((v) => {
+            if (v && typeof v === 'object' && v.online === true) count += 1;
+            else if (v && typeof v === 'object') count += Object.keys(v).length;
+          });
+        }
+        setPresenceCount(count);
+      }, onError),
+      onValue(ref(firebase.db, `${roomPath}/schemaVersion`), (snap) => {
+        // Sala legada: marca schemaVersion novo. Com as regras aplicadas,
+        // uma aba antiga (que grava a sala inteira sem schemaVersion)
+        // não consegue mais sobrescrever os dados novos.
+        if (snap.val() !== SCHEMA_VERSION && schemaUpgradedRef.current !== roomCode) {
+          schemaUpgradedRef.current = roomCode;
+          update(firebase.roomRef, { schemaVersion: SCHEMA_VERSION, updatedAt: serverTimestamp() })
+            .catch(() => { schemaUpgradedRef.current = ''; });
+        }
+      }, onError),
+    ];
 
-    return () => unsub();
-  }, [dbRef, roomCode]);
-
-  useEffect(() => {
-    const localKey = 'grimorio_vtt_wa_v1_' + roomCode;
-    try {
-      localStorage.setItem(localKey, JSON.stringify({ chars, msgs, activeId }));
-    } catch {}
-
-    if (dbRef && onlineStatus === 'online') {
-      if (skipNextSyncRef.current) {
-        skipNextSyncRef.current = false;
-      } else {
-        set(dbRef, { chars, msgs, activeId, gmPin, updatedAt: Date.now() }).catch(() => {});
-      }
+    // Sala nova de verdade? Inicializa no formato novo, sem apagar nada
+    // (só roda se não houver ficha, mensagem, cenário nem PIN).
+    if (initAttemptedRef.current !== roomCode) {
+      initAttemptedRef.current = roomCode;
+      const checks = [
+        get(ref(firebase.db, `${roomPath}/chars`)),
+        get(ref(firebase.db, `${roomPath}/characters`)),
+        get(ref(firebase.db, `${roomPath}/msgs`)),
+        get(query(ref(firebase.db, `${roomPath}/messages`), orderByChild('createdAt'), limitToFirst(1))),
+        get(ref(firebase.db, `${roomPath}/sceneId`)),
+        get(ref(firebase.db, `${roomPath}/gmPinHash`)),
+        get(ref(firebase.db, `${roomPath}/gmPin`)),
+      ];
+      Promise.all(checks)
+        .then((snaps) => {
+          const isEmpty = snaps.every((snap) => !snap.exists() || snap.val() === '' || snap.val() === null);
+          if (!isEmpty) return;
+          const welcome = welcomeMsg();
+          const characters = {};
+          INIT_CHARS.forEach((c) => { characters[c.id] = serializeChar(c); });
+          update(firebase.roomRef, {
+            schemaVersion: SCHEMA_VERSION,
+            characters,
+            [`messages/${welcome.id}`]: { ...serializeMsg(welcome), createdAt: serverTimestamp() },
+            sceneId: 'castle',
+            gmPinHash: '',
+            createdAt: serverTimestamp(),
+            updatedAt: serverTimestamp(),
+          }).catch(reportWriteError);
+        })
+        .catch(() => { initAttemptedRef.current = ''; });
     }
 
-    endRef.current?.scrollIntoView({ behavior: 'smooth' });
-  }, [chars, msgs, activeId, dbRef, onlineStatus, roomCode, gmPin]);
+    return () => unsubs.forEach((u) => u());
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [firebase, roomCode, playerId, authStatus]);
+
+  // Mensagens novas: só as últimas N (botão "ver anteriores" amplia).
+  useEffect(() => {
+    if (!firebase || authStatus === 'pending') return undefined;
+    const msgsQuery = query(
+      ref(firebase.db, `rooms/${roomCode}/messages`),
+      orderByChild('createdAt'),
+      limitToLast(msgLimit)
+    );
+    const unsub = onValue(msgsQuery, (snap) => {
+      const data = snap.val() || {};
+      slicesRef.current.newMsgs = Object.values(data);
+      setHasOlderMsgs(Object.keys(data).length >= msgLimit);
+      recomputeMsgs();
+    }, () => {});
+    return () => unsub();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [firebase, roomCode, authStatus, msgLimit]);
+
+  // Presença online: rooms/<código>/presence/<uid>/<sessão>, removida
+  // automaticamente ao desconectar. As regras só deixam cada um gravar
+  // na própria presença. Sem login (fallback), usa o playerId legado.
+  useEffect(() => {
+    if (!firebase || !roomLoaded || authStatus === 'pending') return undefined;
+    const presenceKey = authUid || playerId;
+    const presenceRef = ref(firebase.db, `rooms/${roomCode}/presence/${presenceKey}/${sessionIdRef.current}`);
+    const connectedRef = ref(firebase.db, '.info/connected');
+    const unsub = onValue(connectedRef, (snap) => {
+      if (snap.val() === true) {
+        onDisconnect(presenceRef).remove().catch(() => {});
+        set(presenceRef, { online: true, at: serverTimestamp() }).catch(() => {});
+      }
+    });
+    return () => {
+      unsub();
+      onDisconnect(presenceRef).cancel().catch(() => {});
+      set(presenceRef, null).catch(() => {});
+    };
+  }, [firebase, roomCode, roomLoaded, authStatus, authUid, playerId]);
+
+  // Cache local (modo local / última cópia conhecida).
+  useEffect(() => {
+    if (!roomLoaded) return;
+    try {
+      localStorage.setItem(
+        `grimorio_vtt_wa_v1_${roomCode}`,
+        JSON.stringify({
+          chars,
+          msgs: msgs.filter((m) => m.kind !== 'system').slice(-200),
+          sceneId,
+          gmPinHash,
+        })
+      );
+    } catch {}
+  }, [chars, msgs, sceneId, gmPinHash, roomCode, roomLoaded]);
+
+  useEffect(() => {
+    if (view === 'chat') endRef.current?.scrollIntoView({ behavior: 'smooth' });
+  }, [msgs, view]);
+
+  // Esc fecha os modais.
+  useEffect(() => {
+    const onKey = (e) => {
+      if (e.key !== 'Escape') return;
+      setModal(false);
+      setGmModal(false);
+      setRoomModal(false);
+      setDeleteId(null);
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, []);
 
   const visibleChars = useMemo(
-    () => (gm ? chars : chars.filter((c) => !c.isNpc && c.ownerId === playerId)),
-    [chars, gm, playerId]
+    () => (gm ? chars : chars.filter((c) => isOwnChar(c, { uid: authUid, playerId }))),
+    [chars, gm, playerId, authUid]
   );
-
   const active = useMemo(
     () => visibleChars.find((c) => c.id === activeId) || visibleChars[0] || null,
     [visibleChars, activeId]
@@ -210,110 +719,376 @@ export default function GrimorioVTT() {
   const activePts = sumA(active?.attrs);
   const activeRank = active?.isNpc ? 'NPC' : getRank(active?.cls, activePts);
   const formPts = sumA(form.attrs);
+  const scene = SCENES.find((s) => s.id === sceneId) || SCENES[0];
+  const deleteTarget = chars.find((c) => c.id === deleteId) || null;
 
-  const pushMsg = (c, t) =>
-    setMsgs((p) => [
-      ...p,
-      {
-        id: String(Date.now()) + Math.random(),
-        author: c?.name || 'Mestre',
-        hpText: c ? 'PV ' + c.hp + '/' + c.hpMax : 'PV -',
-        rank: c?.isNpc ? 'NPC' : getRank(c?.cls, sumA(c?.attrs)),
-        isNpc: Boolean(c?.isNpc),
-        color: c?.isNpc ? '#ef4444' : c?.color || '#22c55e',
-        text: t,
-        time: nowT(),
-      },
-    ]);
+  const appendMsg = (msg) => {
+    const errors = validateMsg(serializeMsg(msg));
+    if (errors.length) { showNotice('Mensagem inválida (tamanho ou formato).'); return; }
+    setMsgs((prev) => (prev.some((m) => m.id === msg.id) ? prev : [...prev, msg]));
+    if (!canSync) return;
+    pendingMsgIdsRef.current.add(msg.id);
+    // Nó filho por mensagem: append-only, sem transação em array e sem
+    // um jogador apagar a mensagem do outro.
+    set(ref(firebase.db, `rooms/${roomCode}/messages/${msg.id}`), {
+      ...serializeMsg(msg),
+      createdAt: serverTimestamp(),
+    })
+      .then(() => setTimeout(() => pendingMsgIdsRef.current.delete(msg.id), 10000))
+      .catch((err) => { reportWriteError(err); });
+  };
 
-  const clearMessages = () => {
-    if (!gm) return;
-    setMsgs([
-      {
-        id: 'm_' + Date.now(),
-        author: 'Mestre',
-        hpText: 'PV -',
-        rank: 'Mestre',
-        isNpc: true,
-        color: '#ef4444',
-        text: 'Tela limpa pelo Mestre.',
-        time: nowT(),
-      },
-    ]);
+  const pushMsg = ({ char = null, text: msgText, kind = 'chat', author, avatar, isNpc, color, rank, hpText }) => {
+    appendMsg(normalizeMsg({
+      id: uid('m'),
+      author: author || char?.name || 'Narrador (GM)',
+      avatar: avatar || char?.avatar || '📜',
+      hpText: hpText || (char ? `PV ${char.hp}/${char.hpMax}` : 'PV -'),
+      rank: rank || (char ? (char.isNpc ? 'NPC' : getRank(char.cls, sumA(char.attrs))) : 'Mestre'),
+      isNpc: isNpc ?? Boolean(char?.isNpc),
+      color: color || char?.color || '#f5d487',
+      ownerId: char && !char.isNpc ? char.ownerId : null,
+      authorUid: authUid,
+      charId: char?.id || null,
+      kind,
+      text: String(msgText || '').slice(0, 500),
+      time: nowT(),
+      ts: Date.now(),
+    }));
+  };
+
+  const narrate = (msgText) =>
+    pushMsg({ text: msgText, kind: 'narrate', author: 'Narrador (GM)', avatar: '📜', isNpc: true, color: '#f5d487', rank: 'Mestre', hpText: 'PV -' });
+
+  // Grava uma ficha endereçável em characters/<id> (nunca o array todo).
+  const writeChar = (char) => {
+    const serialized = serializeChar(char);
+    if (validateChar(serialized).length) { showNotice('Ficha inválida (confira nome, classe e atributos).'); return; }
+    setChars((prev) => {
+      const exists = prev.some((c) => c.id === char.id);
+      return exists ? prev.map((c) => (c.id === char.id ? normalizeChar(char) : c)) : [...prev, normalizeChar(char)];
+    });
+    if (!canSync) return;
+    update(firebase.roomRef, {
+      [`characters/${char.id}`]: serialized,
+      schemaVersion: SCHEMA_VERSION,
+      updatedAt: serverTimestamp(),
+    }).catch(reportWriteError);
+  };
+
+  // PV/PM/PA por transação só naquele campo: dois ajustes simultâneos
+  // somam em vez de um sobrescrever o outro. Ficha ainda só no array
+  // legado é migrada inteira na primeira alteração.
+  const writeStatDelta = (char, key, delta, nextLocal) => {
+    const maxKey = key === 'hp' ? 'hpMax' : key === 'pm' ? 'pmMax' : 'paMax';
+    const minVal = key === 'hp' ? -1 : 0;
+    const updated = { ...char, [key]: nextLocal };
+    setChars((prev) => prev.map((c) => (c.id === char.id ? normalizeChar(updated) : c)));
+    if (!canSync) return;
+    if (!remoteCharIdsRef.current.has(char.id)) { writeChar(updated); return; }
+    runTransaction(
+      ref(firebase.db, `rooms/${roomCode}/characters/${char.id}/${key}`),
+      (current) => clamp(Math.trunc(Number(current ?? char[key]) || 0) + delta, minVal, Number(char[maxKey] ?? 0))
+    ).catch(reportWriteError);
+  };
+
+  const updateChar = (id, patch) => {
+    const existing = charsRef.current.find((c) => c.id === id);
+    if (!existing) return;
+    const withOwner = { ...existing, ...patch };
+    // Vincula a ficha legada ao uid na primeira edição do dono.
+    if (authUid && isOwnChar(existing, { uid: authUid, playerId }) && !withOwner.ownerUid) {
+      withOwner.ownerUid = authUid;
+    }
+    writeChar(normalizeChar(withOwner));
+  };
+
+  const adjustStat = (char, key, delta) => {
+    if (!char) return;
+    const maxKey = key === 'hp' ? 'hpMax' : key === 'pm' ? 'pmMax' : 'paMax';
+    const minVal = key === 'hp' ? -1 : 0;
+    const prev = Number(char[key] ?? 0);
+    const next = clamp(prev + delta, minVal, Number(char[maxKey] ?? 0));
+    if (next === prev) return;
+    const updated = { ...char, [key]: next };
+    writeStatDelta(char, key, delta, next);
+
+    if (key === 'hp') {
+      if (prev > 0 && next === 0) pushMsg({ char: updated, kind: 'ko', avatar: '😵', text: pick(KO_MSGS) });
+      else if (prev > -1 && next === -1) pushMsg({ char: updated, kind: 'dead', avatar: '💀', text: pick(DEAD_MSGS) });
+      else if (prev <= 0 && next > 0) pushMsg({ char: updated, kind: 'revive', avatar: '✨', text: pick(REVIVE_MSGS) });
+    } else if (key === 'pm' && prev > 0 && next === 0) {
+      pushMsg({ char: updated, kind: 'zero', avatar: '✨', text: pick(NO_PM_MSGS) });
+    } else if (key === 'pa' && prev > 0 && next === 0) {
+      pushMsg({ char: updated, kind: 'armor', avatar: '🛡️', text: `Armadura quebrada! ${pick(ARMOR_BROKEN_MSGS)}` });
+    }
+  };
+
+  const performRoll = (char, key, label, goChat = false) => {
+    if (!char) return;
+    let current = char;
+    if (key === 'A') {
+      if (char.pa <= 0) {
+        pushMsg({ char, kind: 'armor', avatar: '🛡️', text: `Armadura quebrada! ${pick(ARMOR_BROKEN_MSGS)}` });
+        if (goChat) setView('chat');
+        return;
+      }
+      current = { ...char, pa: char.pa - 1 };
+      writeStatDelta(char, 'pa', -1, current.pa);
+      if (current.pa === 0) {
+        pushMsg({ char: current, kind: 'armor', avatar: '🛡️', text: `Armadura quebrada! ${pick(ARMOR_BROKEN_MSGS)}` });
+      }
+    }
+    const bonus = Number(char.attrs?.[key] || 0);
+    const r = d6();
+    const phrase = pick(ACTION_PHRASES[key] || ['Age com precisão.']);
+    if (bonus <= 0) {
+      pushMsg({ char: current, kind: 'zero', text: `${label}: ${phrase} — 0 PONTOS` });
+    } else if (r === 1) {
+      pushMsg({ char: current, kind: 'crit', text: `${label}: ${phrase} — 0 PONTOS` });
+    } else {
+      pushMsg({ char: current, kind: 'roll', text: `${label}: ${phrase} — ${r + bonus} PONTOS` });
+    }
+    if (goChat) setView('chat');
   };
 
   const rollD6 = () => {
     if (!active) return;
     const r = d6();
-    pushMsg(active, 'Rolou 1d6: ' + r + (r === 1 ? ' (erro crítico)' : ''));
+    pushMsg({
+      char: active,
+      kind: r === 1 ? 'crit' : 'roll',
+      text: `🎲 1d6: ${pick(ACTION_PHRASES.D6)} — ${r} PONTOS`,
+    });
   };
 
-  const quickRoll = (label, k) => {
-    if (!active) return;
-    const r = d6();
-    const v = Number(active.attrs?.[k] || 0);
-    pushMsg(active, label + ' (1d6+' + v + ') = ' + (r + v) + (r === 1 ? ' (erro crítico)' : ''));
+  const castSpell = (char, spell, goChat = false) => {
+    if (!char) return;
+    if (char.pm < spell.cost) {
+      pushMsg({ char, kind: 'zero', avatar: '✨', text: pick(NO_PM_MSGS) });
+      if (goChat) setView('chat');
+      return;
+    }
+    const updated = { ...char, pm: char.pm - spell.cost };
+    writeStatDelta(char, 'pm', -spell.cost, updated.pm);
+    const dmg = d6() + (char.attrs.PdF || char.attrs.F || 1) + spell.cost;
+    pushMsg({
+      char: updated,
+      kind: 'spell',
+      text: `✨ ${spell.name}: ${pick(ACTION_PHRASES.SPELL)} (${spell.effect}) — ${dmg} PONTOS`,
+    });
+    if (updated.pm === 0) {
+      pushMsg({ char: updated, kind: 'zero', avatar: '✨', text: pick(NO_PM_MSGS) });
+    }
+    setShowSpecials(false);
+    if (goChat) setView('chat');
   };
 
-  const hpDelta = (id, d) =>
-    setChars((p) => p.map((c) => (c.id === id ? { ...c, hp: Math.max(0, Math.min(c.hpMax, c.hp + d)) } : c)));
+  const clearMessages = () => {
+    if (!gm) return;
+    // Limpar tela sem apagar histórico: marcador append-only que esconde
+    // as mensagens anteriores na leitura (kind='clear').
+    const clearMsg = normalizeMsg({
+      id: uid('m'),
+      author: 'Narrador (GM)',
+      avatar: '📜',
+      hpText: 'PV -',
+      rank: 'Mestre',
+      isNpc: true,
+      color: '#f5d487',
+      authorUid: authUid,
+      kind: 'clear',
+      text: 'Chat limpo pelo GM.',
+      time: nowT(),
+      ts: Date.now(),
+    });
+    pendingMsgIdsRef.current = new Set([clearMsg.id]);
+    localJoinRef.current = null;
+    setMsgs([clearMsg]);
+    if (canSync) {
+      set(ref(firebase.db, `rooms/${roomCode}/messages/${clearMsg.id}`), {
+        ...serializeMsg(clearMsg),
+        createdAt: serverTimestamp(),
+      }).catch(reportWriteError);
+    }
+    showNotice('Chat limpo.');
+  };
 
-  const openNew = () => {
-    setEditId(null);
+  const changeScene = (id) => {
+    if (!gm) return;
+    const sc = SCENES.find((s) => s.id === id);
+    if (!sc) return;
+    prevSceneRef.current = id;
+    setSceneId(id);
+    showSceneBanner(sc);
+    if (canSync) {
+      update(firebase.roomRef, {
+        sceneId: id,
+        schemaVersion: SCHEMA_VERSION,
+        updatedAt: serverTimestamp(),
+      }).catch(reportWriteError);
+    }
+  };
+
+  const randomForm = (asNpc) => {
+    const cls = pick(['Guerreiro', 'Ladino', 'Feiticeiro']);
     const used = new Set(chars.filter((c) => !c.isNpc).map((c) => c.color));
-    setForm({ name: '', cls: 'Guerreiro', color: COLORS.find((x) => !used.has(x)) || pick(COLORS), attrs: { F: 1, H: 1, R: 1, A: 1, PdF: 0 } });
+    return {
+      name: asNpc ? `${pick(NPC_AVATARS)} Inimigo` : pick(RANDOM_NAMES),
+      cls,
+      color: asNpc ? pick(NPC_COLORS) : COLORS.find((x) => !used.has(x)) || pick(COLORS),
+      avatar: asNpc ? pick(NPC_AVATARS) : pick(PLAYER_AVATARS),
+      isNpc: asNpc,
+      attrs: { ...CLASS_ATTRS[cls] },
+    };
+  };
+
+  const openNew = (asNpc = false) => {
+    setEditId(null);
+    setForm(randomForm(asNpc));
     setModal(true);
   };
 
-  const randomizeForm = () => {
-    const attrs = { F: 0, H: 0, R: 0, A: 0, PdF: 0 };
-    const keys = Object.keys(attrs);
-    for (let i = 0; i < 5; i += 1) attrs[pick(keys)] += 1;
-    const used = new Set(chars.filter((c) => !c.isNpc).map((c) => c.color));
-    setForm({ name: pick(RANDOM_NAMES), cls: pick(CLASSES), color: COLORS.find((x) => !used.has(x)) || pick(COLORS), attrs });
+  const openEdit = (char) => {
+    if (!char) return;
+    setEditId(char.id);
+    setForm({
+      name: char.name,
+      cls: char.cls,
+      color: char.color,
+      avatar: char.avatar,
+      isNpc: char.isNpc,
+      attrs: { ...char.attrs },
+    });
+    setModal(true);
   };
 
   const saveChar = (e) => {
     e.preventDefault();
-    if (!editId && formPts > 5) return;
-    const hpMax = Math.max(5, (Number(form.attrs.R) || 1) * 5);
+    if (!editId && !form.isNpc && formPts > 5) return;
+    const attrs = normalizeAttrs(form.attrs);
+    const hpMax = Math.max(5, attrs.R * 5);
+    const pmMax = attrs.PdF * 5;
+    const paMax = attrs.A * 5;
+    const name = form.name.trim().slice(0, 40) || 'Herói';
+
     if (editId) {
-      setChars((p) => p.map((c) => (c.id === editId ? { ...c, ...form, name: form.name.trim() || 'Herói', hpMax, hp: Math.min(c.hp, hpMax) } : c)));
+      const existing = chars.find((c) => c.id === editId);
+      if (existing) {
+        // NPC de preset pode ter PV acima do derivado de R; não reduz.
+        const nextHpMax = existing.isNpc ? Math.max(existing.hpMax, hpMax) : hpMax;
+        updateChar(editId, {
+          name,
+          cls: form.cls,
+          classe: form.cls,
+          color: form.color,
+          avatar: form.avatar,
+          faceChosen: true,
+          attrs,
+          hpMax: nextHpMax,
+          hp: Math.min(existing.hp, nextHpMax),
+          pmMax,
+          pm: Math.min(existing.pm, pmMax),
+          paMax,
+          pa: Math.min(existing.pa, paMax),
+        });
+      }
     } else {
-      const nc = { id: 'c_' + Date.now(), ...form, ownerId: playerId, name: form.name.trim() || pick(RANDOM_NAMES), isNpc: false, hp: hpMax, hpMax };
-      setChars((p) => [...p, nc]);
+      const nc = normalizeChar({
+        id: uid(form.isNpc ? 'npc' : 'c'),
+        name,
+        cls: form.cls,
+        avatar: form.avatar,
+        faceChosen: true,
+        color: form.color,
+        isNpc: form.isNpc,
+        ownerId: form.isNpc ? null : authUid || playerId,
+        ownerUid: form.isNpc ? null : authUid,
+        attrs,
+        hp: hpMax,
+        hpMax,
+        pm: pmMax,
+        pmMax,
+        pa: paMax,
+        paMax,
+      });
+      writeChar(nc);
       setActiveId(nc.id);
     }
     setModal(false);
+    showNotice('Ficha salva.');
   };
 
   const addNpc = (preset) => {
     if (!gm) return;
-    const nc = { id: 'npc_' + Date.now(), name: preset.name, cls: 'Guerreiro', color: '#ef4444', isNpc: true, attrs: preset.attrs, hp: preset.hpMax, hpMax: preset.hpMax };
-    setChars((p) => [...p, nc]);
+    const pmMax = preset.attrs.PdF * 5;
+    const paMax = preset.attrs.A * 5;
+    const nc = normalizeChar({
+      id: uid('npc'),
+      name: preset.name,
+      cls: 'Guerreiro',
+      avatar: preset.avatar || pick(NPC_AVATARS),
+      faceChosen: true,
+      color: pick(NPC_COLORS),
+      isNpc: true,
+      ownerId: null,
+      attrs: preset.attrs,
+      hp: preset.hpMax,
+      hpMax: preset.hpMax,
+      pm: pmMax,
+      pmMax,
+      pa: paMax,
+      paMax,
+    });
+    writeChar(nc);
     setActiveId(nc.id);
+  };
+
+  const confirmDelete = () => {
+    if (!gm || !deleteTarget) return;
+    setChars((p) => p.filter((c) => c.id !== deleteTarget.id));
+    if (canSync) {
+      // Lápide: some também se a ficha só existia no array legado.
+      update(firebase.roomRef, {
+        [`characters/${deleteTarget.id}`]: null,
+        [`deletedCharacters/${deleteTarget.id}`]: serverTimestamp(),
+        schemaVersion: SCHEMA_VERSION,
+        updatedAt: serverTimestamp(),
+      }).catch(reportWriteError);
+    }
+    if (activeId === deleteTarget.id) setActiveId('');
+    narrate(`Ficha de ${deleteTarget.name} removida pelo GM.`);
+    showNotice(`Ficha "${deleteTarget.name}" apagada.`);
+    setDeleteId(null);
+    setModal(false);
+  };
+
+  const pickFace = (char, face) => {
+    if (!char || !PLAYER_AVATARS.includes(face)) return;
+    updateChar(char.id, { avatar: face, faceChosen: true });
+    showNotice('Rosto escolhido!');
   };
 
   const shareWa = () => {
     const url = new URL(window.location.href);
     url.searchParams.set('room', roomCode);
     window.open(
-      'https://wa.me/?text=' + encodeURIComponent('Entre na mesa ' + roomCode + ' do Grimório VTT: ' + url.toString()),
+      `https://wa.me/?text=${encodeURIComponent(`Entre na mesa ${roomCode} do Grimório VTT: ${url.toString()}`)}`,
       '_blank',
       'noopener,noreferrer'
     );
   };
 
-  const openRoomModal = () => {
-    setRoomInput(roomCode);
-    setRoomModal(true);
-  };
-
   const submitRoom = (e) => {
     e.preventDefault();
-    const clean = (roomInput || '').toUpperCase().replace(/[^A-Z0-9_-]/g, '') || 'GRIM01';
-    setRoomCode(clean);
+    const clean = normalizeRoomCode(roomInput);
+    if (!clean) {
+      showNotice(`Código inválido: use ${LIMITS.roomCodeMin}–${LIMITS.roomCodeMax} letras, números, - ou _.`);
+      return;
+    }
     setRoomModal(false);
+    if (clean === roomCode) return;
+    setRoomCode(clean);
     try {
       const url = new URL(window.location.href);
       url.searchParams.set('room', clean);
@@ -321,136 +1096,561 @@ export default function GrimorioVTT() {
     } catch {}
   };
 
-  const statusClass =
-    'inline-flex items-center gap-1 text-[10px] ' +
-    (onlineStatus === 'online' ? 'text-emerald-400' : 'text-amber-300');
-
   const toggleGm = () => {
     if (gm) {
       setGm(false);
       return;
     }
     setGmInput('');
+    setGmError('');
     setGmModal(true);
   };
 
-  const submitGm = (e) => {
+  const submitGm = async (e) => {
     e.preventDefault();
     const typed = gmInput.trim();
-    if (!gmPin) {
-      if (typed) setGmPin(typed);
+
+    const enterAsGm = () => {
       setGm(true);
       setGmModal(false);
+      setGmError('');
+      showNotice('Modo GM ativado.');
+    };
+
+    const persistHash = async (pin) => {
+      const hash = await hashPin(pin, roomCode);
+      setGmPinHash(hash);
+      setGmPinPlain('');
+      if (canSync) {
+        // Grava o hash e remove o PIN em texto puro, se houver.
+        update(firebase.roomRef, {
+          gmPinHash: hash,
+          gmPin: null,
+          schemaVersion: SCHEMA_VERSION,
+          updatedAt: serverTimestamp(),
+        }).catch(reportWriteError);
+      }
+    };
+
+    if (gmPinHash) {
+      const candidate = await hashPin(typed, roomCode);
+      if (candidate === gmPinHash) enterAsGm();
+      else setGmError('Senha incorreta.');
       return;
     }
-    if (typed === gmPin) {
-      setGm(true);
-      setGmModal(false);
+
+    if (gmPinPlain) {
+      // Migração compatível: PIN antigo em texto puro entra uma vez
+      // e é substituído pelo hash.
+      if (typed === gmPinPlain) {
+        await persistHash(typed);
+        enterAsGm();
+      } else {
+        setGmError('Senha incorreta.');
+      }
+      return;
     }
+
+    // Sala sem senha: define o PIN já como hash (ou entra sem senha).
+    if (typed) await persistHash(typed);
+    enterAsGm();
   };
+
+  const sendChat = (e) => {
+    e.preventDefault();
+    const txt = text.trim().slice(0, 500);
+    if (!txt) return;
+    if (gm && gmMode === 'narrate') {
+      narrate(txt);
+    } else if (active) {
+      pushMsg({ char: active, kind: 'chat', text: txt });
+    } else {
+      showNotice('Crie sua ficha para falar na mesa.');
+      return;
+    }
+    setText('');
+  };
+
+  const statusLabel =
+    onlineStatus === 'online' ? 'Online'
+    : onlineStatus === 'conectando' ? 'Conectando'
+    : onlineStatus === 'offline' ? 'Offline'
+    : onlineStatus === 'erro' ? 'Erro'
+    : 'Local';
+  const spells = active ? SPELLS_BY_CLASS[active.cls] || SPELLS_BY_CLASS.Guerreiro : [];
+
+  const statControls = (char, key, label, icon, classes) => (
+    <div className={`flex items-center gap-1 rounded-lg border px-1.5 py-0.5 ${classes}`}>
+      <span className="flex items-center gap-0.5 font-bold">{icon} {label} {char[key]}/{char[`${key}Max`]}</span>
+      <button type="button" aria-label={`Diminuir ${label} de ${char.name}`} onClick={() => adjustStat(char, key, -1)} className="h-5 w-5 rounded bg-black/40 font-bold">-</button>
+      <button type="button" aria-label={`Aumentar ${label} de ${char.name}`} onClick={() => adjustStat(char, key, 1)} className="h-5 w-5 rounded bg-black/40 font-bold">+</button>
+    </div>
+  );
 
   return (
     <div className="fixed inset-0 flex h-[100dvh] w-full flex-col overflow-hidden bg-[#0b141a] text-[#e9edef]">
-      <header className="flex shrink-0 items-center justify-between gap-2 bg-[#202c33] px-3 py-2">
-        <div className="min-w-0">
-          <div className="flex items-center gap-1.5">
-            <h1 className="truncate text-sm font-bold">Grimório VTT</h1>
-            <button type="button" onClick={openRoomModal} className="rounded bg-[#2a3942] px-1.5 py-0.5 font-mono text-[10px] text-amber-300">
-              {roomCode}
-            </button>
-            <span className={statusClass}>
-              <Wifi className="h-3 w-3" /> {onlineStatus === 'online' ? 'Online' : 'Local'}
-            </span>
+      <header className="shrink-0 border-b border-amber-300/20 bg-[#202c33] px-3 py-2">
+        <div className="flex items-center justify-between gap-2">
+          <div className="min-w-0">
+            <div className="flex items-center gap-1.5">
+              <h1 className="font-diablo truncate text-base font-extrabold text-amber-300">✨ Grimório</h1>
+              <button
+                type="button"
+                onClick={() => { setRoomInput(roomCode); setRoomModal(true); }}
+                className="rounded bg-[#111b21] px-1.5 py-0.5 font-mono text-[10px] text-amber-300"
+                title="Trocar código da sala"
+              >
+                {roomCode}
+              </button>
+              <span role="status" aria-label={`Conexão: ${statusLabel}`} className={`inline-flex items-center gap-1 text-[10px] ${onlineStatus === 'online' ? 'text-emerald-400' : onlineStatus === 'erro' ? 'text-rose-400' : 'text-amber-300'}`}>
+                <Wifi className="h-3 w-3" /> {statusLabel}
+              </span>
+              {(onlineStatus === 'online' || onlineStatus === 'offline') && (
+                <span className="inline-flex items-center gap-0.5 text-[10px] text-[#a9bcc4]" title="Jogadores online">
+                  <Users className="h-3 w-3" /> {presenceCount}
+                </span>
+              )}
+            </div>
+            <p className="truncate text-[11px] text-[#a9bcc4]">
+              {gm && gmMode === 'narrate'
+                ? 'Narrando como GM'
+                : active
+                  ? `${active.avatar} ${active.name} • ${active.isNpc ? 'NPC' : `${active.cls} • ${activeRank}`} (${activePts} pts)`
+                  : 'Toque em "+ Ficha" para criar seu personagem.'}
+            </p>
           </div>
-          <p className="truncate text-[11px] text-[#8696a0]">{active ? active.name + ' • ' + activeRank + ' (' + activePts + ' pts)' : 'Mesa'}</p>
-        </div>
-        <div className="flex shrink-0 items-center gap-1">
-          <button type="button" onClick={openNew} className="rounded-lg bg-[#00a884] px-2 py-1 text-[11px] font-bold text-[#111b21]"><UserPlus className="inline h-3.5 w-3.5" /> Ficha</button>
-          <button type="button" onClick={toggleGm} className={'rounded-lg px-2 py-1 text-[11px] font-bold ' + (gm ? 'bg-amber-500 text-slate-950' : 'bg-[#2a3942]')}>
-            <Crown className="inline h-3.5 w-3.5" /> {gm ? 'Mestre' : 'Jog.'}
-          </button>
-          {gm && (
-            <button type="button" onClick={clearMessages} className="rounded-lg bg-rose-900/70 p-1.5 text-rose-200" title="Limpar tela">
-              <Trash2 className="h-3.5 w-3.5" />
+          <div className="flex shrink-0 items-center gap-1">
+            <button type="button" onClick={() => openNew(false)} className="rounded-lg bg-indigo-600 px-2 py-1 text-[11px] font-bold">
+              <UserPlus className="inline h-3.5 w-3.5" /> Ficha
             </button>
-          )}
-          <button type="button" onClick={shareWa} className="rounded-lg bg-[#2a3942] p-1.5" title="WhatsApp"><Share2 className="h-3.5 w-3.5" /></button>
+            <button
+              type="button"
+              onClick={toggleGm}
+              className={`rounded-lg px-2 py-1 text-[11px] font-bold ${gm ? 'bg-amber-500 text-slate-950' : 'border border-amber-300/30 bg-[#2a3942] text-amber-300'}`}
+            >
+              <Crown className="inline h-3.5 w-3.5" /> {gm ? 'GM' : 'Jog.'}
+            </button>
+            <button type="button" onClick={shareWa} className="rounded-lg bg-[#2a3942] p-1.5" title="Compartilhar no WhatsApp" aria-label="Compartilhar sala no WhatsApp">
+              <Share2 className="h-3.5 w-3.5" />
+            </button>
+          </div>
         </div>
+
+        <nav className="mt-2 flex border-t border-white/10">
+          <button
+            type="button"
+            onClick={() => setView('chat')}
+            className={`flex flex-1 items-center justify-center gap-1 py-2 text-xs font-bold ${view === 'chat' ? 'border-b-2 border-[#00a884] bg-[#111b21] text-[#00a884]' : 'text-slate-300'}`}
+          >
+            <MessageCircle className="h-3.5 w-3.5" /> Chat da Sala
+          </button>
+          <button
+            type="button"
+            onClick={() => setView('sheet')}
+            className={`font-diablo flex flex-1 items-center justify-center gap-1 py-2 text-xs font-bold ${view === 'sheet' ? 'border-b-2 border-amber-400 bg-[#15110d] text-amber-300' : 'text-slate-300'}`}
+          >
+            <ScrollText className="h-3.5 w-3.5" /> Ficha {active ? `(${active.name})` : ''}
+          </button>
+        </nav>
       </header>
 
-      <div className="flex shrink-0 gap-1.5 overflow-x-auto border-b border-white/5 bg-[#111b21] px-2 py-1.5">
-        {visibleChars.length === 0 ? (
-          <span className="px-2 py-1 text-[11px] text-[#8696a0]">Toque em "+ Ficha" para criar seu personagem.</span>
-        ) : visibleChars.map((c) => (
-          <button key={c.id} type="button" onClick={() => setActiveId(c.id)}
-            className={'flex shrink-0 items-center gap-1.5 rounded-full px-2.5 py-1 text-[11px] font-semibold ' + (c.id === active?.id ? 'bg-[#2a3942] ring-1 ring-[#00a884]' : 'bg-[#202c33]')}>
-            <span className="h-2 w-2 rounded-full" style={{ backgroundColor: c.isNpc ? '#ef4444' : c.color }} />
-            <span>{c.name}</span>
-            <span className="text-[#8696a0]">{c.hp}/{c.hpMax}</span>
-          </button>
-        ))}
-      </div>
-
-      {gm && (
-        <div className="flex shrink-0 gap-1 overflow-x-auto border-b border-rose-500/20 bg-rose-950/30 px-2 py-1">
-          {NPCS.map((n) => (
-            <button key={n.name} type="button" onClick={() => addNpc(n)} className="shrink-0 rounded bg-rose-900/60 px-2 py-0.5 text-[10px] font-semibold text-rose-200">
-              <Plus className="inline h-3 w-3" /> {n.name}
-            </button>
-          ))}
+      {notice && (
+        <div role="status" aria-live="polite" className="shrink-0 bg-amber-500/20 px-3 py-1 text-center text-[11px] font-semibold text-amber-200">{notice}</div>
+      )}
+      {authStatus === 'unavailable' && firebase && (
+        <div role="alert" className="shrink-0 bg-amber-500/15 px-3 py-1 text-center text-[11px] font-semibold text-amber-200">
+          Login anônimo ainda não ativado no Firebase — a sala funciona, mas sem a proteção nova. Ative em Authentication → Anônimo.
         </div>
       )}
+      {syncError && (
+        <div role="alert" className="shrink-0 bg-rose-500/20 px-3 py-1 text-center text-[11px] font-semibold text-rose-200">{syncError}</div>
+      )}
+      {!roomLoaded && (
+        <div className="shrink-0 bg-[#111b21] px-3 py-1 text-center text-[11px] text-[#a9bcc4]">Conectando à sala {roomCode}…</div>
+      )}
 
-      <main className="flex-1 space-y-2 overflow-y-auto overflow-x-hidden px-3 py-2.5">
-        {msgs.map((m) => (
-          <div key={m.id} className={'max-w-[85%] rounded-lg px-3 py-1.5 text-sm ' + (m.isNpc ? 'bg-rose-950/70 border border-rose-500/40' : 'ml-auto bg-[#005c4b]')}>
-            <div className="flex items-center justify-between gap-2 text-[10px] font-bold" style={{ color: m.isNpc ? '#fca5a5' : m.color }}>
-              <span className="truncate">{m.author} ({m.hpText}) • {m.rank}</span>
-              <span className="shrink-0 font-normal text-[#8696a0]">{m.time}</span>
-            </div>
-            <p className="mt-0.5 break-words">{m.text}</p>
+      {gm && view === 'chat' && (
+        <div className="shrink-0 border-b border-amber-300/15 bg-[#111b21]">
+          <div className="flex items-center gap-1.5 overflow-x-auto px-2.5 py-1.5">
+            <button
+              type="button"
+              onClick={() => setGmMode(gmMode === 'narrate' ? 'char' : 'narrate')}
+              className="shrink-0 rounded-lg bg-purple-700 px-2 py-1 text-[11px] font-bold"
+            >
+              {gmMode === 'narrate' ? '📜 Narrar' : '🎭 Personagem'}
+            </button>
+            <button type="button" onClick={() => openNew(true)} className="shrink-0 rounded border border-rose-400/35 bg-rose-900/70 px-2 py-1 text-[10px] font-bold text-rose-200">
+              + NPC
+            </button>
+            {SCENES.map((s) => (
+              <button
+                key={s.id}
+                type="button"
+                onClick={() => changeScene(s.id)}
+                className={`shrink-0 rounded-full px-2 py-1 text-[10px] font-bold ${s.id === scene.id ? 'bg-amber-500 text-slate-950' : 'bg-[#2a3942] text-slate-200'}`}
+              >
+                {s.icon} {s.name}
+              </button>
+            ))}
+            <button type="button" onClick={clearMessages} className="shrink-0 rounded-lg border border-rose-400/35 bg-[#2a3942] px-2 py-1 text-[11px] font-bold text-rose-300">
+              <Trash2 className="inline h-3 w-3" /> Limpar
+            </button>
           </div>
-        ))}
-        <div ref={endRef} />
-      </main>
-
-      {active && (
-        <div className="flex shrink-0 flex-wrap items-center justify-between gap-1.5 border-t border-white/5 bg-[#182229] px-3 py-1.5 text-[11px]">
-          <div className="flex items-center gap-1.5">
-            <span className="font-bold" style={{ color: active.color }}>{active.isNpc ? 'NPC' : active.cls + ' • ' + activeRank}</span>
-            <button type="button" onClick={() => hpDelta(active.id, -1)} className="rounded bg-[#2a3942] px-1.5">-1</button>
-            <span>PV {active.hp}/{active.hpMax}</span>
-            <button type="button" onClick={() => hpDelta(active.id, 1)} className="rounded bg-[#2a3942] px-1.5">+1</button>
-            {!active.isNpc && <button type="button" onClick={() => { setEditId(active.id); setForm({ name: active.name, cls: active.cls, color: active.color, attrs: { ...active.attrs } }); setModal(true); }} className="underline text-[#8696a0]">Editar</button>}
-            {active.isNpc && gm && <button type="button" onClick={() => setChars((p) => p.filter((x) => x.id !== active.id))} className="text-rose-400"><Trash2 className="inline h-3 w-3" /></button>}
-          </div>
-          <div className="flex gap-1">
-            {[['ATK F', 'F'], ['PdF', 'PdF'], ['Def', 'A'], ['Esq', 'H']].map(([l, k]) => (
-              <button key={k} type="button" onClick={() => quickRoll(l, k)} className="rounded bg-[#2a3942] px-1.5 py-0.5 font-semibold">{l}</button>
+          <div className="flex gap-1 overflow-x-auto border-t border-rose-500/20 bg-rose-950/30 px-2 py-1">
+            {NPCS.map((n) => (
+              <button key={n.name} type="button" onClick={() => addNpc(n)} className="shrink-0 rounded bg-rose-900/60 px-2 py-0.5 text-[10px] font-semibold text-rose-200">
+                <Plus className="inline h-3 w-3" /> {n.name}
+              </button>
             ))}
           </div>
         </div>
       )}
 
-      <form onSubmit={(e) => { e.preventDefault(); if (!text.trim() || !active) return; pushMsg(active, text.trim()); setText(''); }} className="flex shrink-0 items-center gap-1.5 bg-[#202c33] px-2.5 py-2">
-        <button type="button" onClick={rollD6} className="shrink-0 rounded-full bg-[#00a884] p-2 text-[#111b21]" title="Lançar 1d6"><Dices className="h-5 w-5" /></button>
-        <input value={text} onChange={(e) => setText(e.target.value)} placeholder="Mensagem ou ação..." className="min-w-0 flex-1 rounded-lg bg-[#2a3942] px-3 py-2 text-sm outline-none" />
-        <button type="submit" className="shrink-0 rounded-full bg-[#00a884] p-2 text-[#111b21]"><Send className="h-4 w-4" /></button>
-      </form>
+      {view === 'chat' ? (
+        <>
+          <main style={{ background: scene.bg }} className="relative min-h-0 flex-1 overflow-y-auto px-3 py-3">
+            {sceneBanner && (
+              <div className="sticky top-1 z-20 mx-auto mb-2 w-fit rounded-full border border-amber-300/40 bg-[#182229]/95 px-3.5 py-1 text-center text-[11px] font-bold text-amber-200 shadow">
+                {sceneBanner}
+              </div>
+            )}
+            {hasOlderMsgs && (
+              <div className="mb-2 text-center">
+                <button
+                  type="button"
+                  onClick={() => setMsgLimit((n) => n + MSG_PAGE_SIZE)}
+                  className="rounded-full border border-amber-300/30 bg-[#182229]/95 px-3 py-1 text-[11px] font-bold text-amber-200"
+                >
+                  Ver mensagens anteriores
+                </button>
+              </div>
+            )}
+            <div className="flex flex-col gap-1.5">
+              {msgs.map((m) => {
+                const isNarrate = m.kind === 'narrate' || m.kind === 'system' || m.kind === 'clear';
+                const isRoll = m.kind === 'roll' || m.kind === 'spell';
+                const isCrit = m.kind === 'crit' || m.kind === 'dead';
+                const isAlert = m.kind === 'zero' || m.kind === 'ko' || m.kind === 'armor';
+                const isMe = !isNarrate && ((authUid && m.authorUid === authUid) || (m.ownerId && (m.ownerId === playerId || m.ownerId === authUid)) || (active && m.author === active.name));
+
+                if (isNarrate) {
+                  return (
+                    <div key={m.id} className="mx-auto my-1 max-w-[88%] rounded-xl border border-amber-300/35 bg-[#1f2c34]/90 px-3 py-1.5 text-center shadow">
+                      <div className="text-[10px] font-bold text-amber-300">{m.avatar} {m.author}</div>
+                      <p className="break-words text-xs text-amber-100">{m.text}</p>
+                      <div className="mt-0.5 text-[10px] text-slate-300">{m.time}</div>
+                    </div>
+                  );
+                }
+
+                const bubbleClass = isRoll
+                  ? isMe ? 'wa-bubble-roll-me self-end' : 'wa-bubble-roll-other self-start'
+                  : isMe ? 'wa-bubble-me self-end' : 'wa-bubble-other self-start';
+
+                return (
+                  <div key={m.id} className={`${bubbleClass} max-w-[82%] px-3 py-1.5 text-[#e9edef]`}>
+                    {!isMe && (
+                      <div className="text-[11px] font-bold" style={{ color: isRoll ? '#7dd3fc' : m.color }}>
+                        {m.avatar} {m.author}
+                        <span className="font-normal text-[#a9bcc4]"> ({m.hpText}){m.rank ? ` • ${m.rank}` : ''}</span>
+                      </div>
+                    )}
+                    <p className="break-words text-[13px] leading-snug">{m.text}</p>
+                    {isCrit && (
+                      <div className="mt-1 rounded bg-red-600/90 px-1.5 py-0.5 text-center text-[10px] font-extrabold text-white">
+                        {m.kind === 'dead' ? '💀 MORTO' : '❌ ERRO CRÍTICO'}
+                      </div>
+                    )}
+                    {isAlert && (
+                      <div className="mt-1 rounded bg-amber-500 px-1.5 py-0.5 text-center text-[10px] font-extrabold text-slate-950">⚠️ ALERTA</div>
+                    )}
+                    <div className="mt-0.5 text-right text-[10px] text-slate-300/70">{m.time} {isMe ? '✓✓' : ''}</div>
+                  </div>
+                );
+              })}
+            </div>
+            <div ref={endRef} />
+          </main>
+
+          <div className="shrink-0 space-y-2 border-t border-white/10 bg-[#182229] px-2.5 py-2">
+            {visibleChars.length > 1 && (
+              <div className="flex gap-1.5 overflow-x-auto">
+                {visibleChars.map((c) => (
+                  <button
+                    key={c.id}
+                    type="button"
+                    onClick={() => setActiveId(c.id)}
+                    className={`flex shrink-0 items-center gap-1.5 rounded-full px-2.5 py-1 text-[11px] font-semibold ${c.id === active?.id ? 'bg-[#2a3942] ring-1 ring-[#00a884]' : 'bg-[#202c33]'}`}
+                  >
+                    <span>{c.avatar}</span>
+                    <span>{c.name}{c.isNpc ? ' (NPC)' : ''}</span>
+                    <span className="text-[#a9bcc4]">{c.hp}/{c.hpMax}</span>
+                  </button>
+                ))}
+              </div>
+            )}
+
+            {active ? (
+              <div className="flex items-center justify-between gap-2 overflow-x-auto rounded-xl border border-amber-300/20 bg-[#111b21] px-2.5 py-1.5 text-[11px]">
+                <span className="shrink-0 font-bold text-amber-300">{active.avatar} {active.name}</span>
+                <div className="flex shrink-0 items-center gap-2">
+                  {statControls(active, 'hp', 'PV', <Heart className="h-3 w-3" />, 'border-rose-500/30 bg-rose-950/40 text-rose-200')}
+                  {statControls(active, 'pm', 'PM', <Droplets className="h-3 w-3" />, 'border-sky-500/30 bg-sky-950/40 text-sky-200')}
+                  {statControls(active, 'pa', 'PA', <Shield className="h-3 w-3" />, 'border-emerald-500/30 bg-emerald-950/40 text-emerald-200')}
+                </div>
+              </div>
+            ) : (
+              !gm && roomLoaded && (
+                <button type="button" onClick={() => openNew(false)} className="w-full rounded-xl border border-amber-300/30 bg-[#111b21] px-3 py-2 text-xs font-bold text-amber-300">
+                  + Criar meu personagem para entrar na mesa
+                </button>
+              )
+            )}
+
+            {showSpecials && active && (
+              <div className="grid grid-cols-1 gap-1.5 rounded-xl border border-amber-300/25 bg-[#0f171d] p-2 sm:grid-cols-3">
+                {spells.map((sp) => (
+                  <button
+                    key={sp.name}
+                    type="button"
+                    disabled={active.pm < sp.cost}
+                    onClick={() => castSpell(active, sp)}
+                    className="rounded-lg border border-white/10 bg-[#202c33] p-2 text-left disabled:opacity-40"
+                  >
+                    <div className="flex items-center justify-between text-xs font-bold text-amber-300">
+                      <span>{sp.name}</span>
+                      <span>{sp.cost} PM</span>
+                    </div>
+                    <div className="mt-0.5 text-[10px] text-slate-300">{sp.effect}</div>
+                  </button>
+                ))}
+              </div>
+            )}
+
+            {active && (
+              <div className="flex items-center gap-1.5 overflow-x-auto pb-0.5">
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (active.pm <= 0) pushMsg({ char: active, kind: 'zero', avatar: '✨', text: pick(NO_PM_MSGS) });
+                    else setShowSpecials(!showSpecials);
+                  }}
+                  className="flex shrink-0 items-center gap-1 rounded-lg bg-amber-500 px-3 py-1.5 text-xs font-extrabold text-slate-950"
+                >
+                  <Sparkles className="h-3.5 w-3.5" /> Especial
+                </button>
+                {[['ATK F', 'F', '⚔️'], ['PdF', 'PdF', '💥'], ['Def', 'A', '🛡️'], ['Esq', 'H', '👣']].map(([label, key, icon]) => (
+                  <button key={key} type="button" onClick={() => performRoll(active, key, label)} className="shrink-0 rounded-lg bg-[#2a3942] px-2.5 py-1.5 text-xs font-semibold">
+                    {icon} {label}
+                  </button>
+                ))}
+                <button type="button" onClick={rollD6} className="flex shrink-0 items-center gap-1 rounded-lg bg-[#2a3942] px-2.5 py-1.5 text-xs font-semibold">
+                  <Dices className="h-3.5 w-3.5" /> 1d6
+                </button>
+              </div>
+            )}
+
+            <form onSubmit={sendChat} className="flex items-center gap-2">
+              <label htmlFor="chat-input" className="sr-only">Mensagem</label>
+              <input
+                id="chat-input"
+                value={text}
+                maxLength={LIMITS.message}
+                onChange={(e) => setText(e.target.value)}
+                placeholder={gm && gmMode === 'narrate' ? 'Narrar como GM...' : 'Mensagem...'}
+                className="min-w-0 flex-1 rounded-full border border-white/10 bg-[#2a3942] px-4 py-2 text-sm text-[#e9edef] outline-none"
+              />
+              <button type="submit" aria-label="Enviar mensagem" className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-[#00a884] text-[#111b21] shadow" title="Enviar">
+                <Send className="h-4 w-4" />
+              </button>
+            </form>
+          </div>
+        </>
+      ) : (
+        <main className="font-diablo min-h-0 flex-1 overflow-y-auto bg-[#0c0a08] p-3">
+          <div className="mx-auto max-w-xl space-y-3">
+            <div className="flex flex-wrap items-center gap-1.5">
+              {gm && (
+                <button type="button" onClick={() => openNew(true)} className="d2-btn-danger rounded px-2.5 py-1 text-xs font-bold">+ NPC</button>
+              )}
+              {visibleChars.map((c) => (
+                <button
+                  key={c.id}
+                  type="button"
+                  onClick={() => setActiveId(c.id)}
+                  className={`${active && active.id === c.id ? 'd2-btn' : 'd2-slot text-[#c7b899]'} rounded px-2.5 py-1 text-xs font-bold`}
+                >
+                  {c.avatar} {c.name} {c.isNpc ? '(NPC)' : ''}
+                </button>
+              ))}
+            </div>
+
+            {active ? (
+              <div className="d2-panel space-y-4 rounded-md p-4 text-[#e6d6b5]">
+                <div className="flex items-center justify-between gap-3 border-b border-[#594626] pb-3">
+                  <div className="flex min-w-0 items-center gap-3">
+                    <div className="d2-slot flex h-12 w-12 shrink-0 items-center justify-center rounded text-3xl">{active.avatar}</div>
+                    <div className="min-w-0">
+                      <h2 className="truncate text-lg font-bold text-[#f5d487]">{active.name}</h2>
+                      <div className="text-xs text-[#cbb892]">
+                        {active.isNpc ? 'Inimigo / NPC' : `${active.cls} • ${activeRank} (${activePts} pts)`}
+                      </div>
+                    </div>
+                  </div>
+                  <div className="flex shrink-0 items-center gap-1.5">
+                    {(gm || isOwnChar(active, { uid: authUid, playerId })) && (
+                      <button type="button" onClick={() => openEdit(active)} className="d2-btn rounded px-3 py-1.5 text-xs font-bold">Editar</button>
+                    )}
+                    {gm && (
+                      <button type="button" onClick={() => setDeleteId(active.id)} className="d2-btn-danger rounded px-3 py-1.5 text-xs font-bold">🗑️ Apagar</button>
+                    )}
+                  </div>
+                </div>
+
+                {(!active.faceChosen || gm) && !active.isNpc && (
+                  <div className="space-y-1.5">
+                    <div className="text-[11px] uppercase tracking-wider text-[#c99a42]">Escolha seu rosto</div>
+                    <div className="flex flex-wrap gap-1.5">
+                      {PLAYER_AVATARS.map((face) => (
+                        <button
+                          key={face}
+                          type="button"
+                          onClick={() => pickFace(active, face)}
+                          className={`rounded border px-2 py-1 text-lg ${active.avatar === face ? 'border-[#f5d487] bg-[#4b3818]' : 'border-[#4d402c] bg-[#14110e]'}`}
+                        >
+                          {face}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                )}
+
+                <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+                  <div className="d2-life flex items-center justify-between rounded p-2.5">
+                    <div>
+                      <div className="text-[10px] uppercase tracking-wider text-rose-300">Vida (PV)</div>
+                      <div className="text-lg font-bold text-rose-100">{active.hp} <span className="text-xs opacity-70">/ {active.hpMax}</span></div>
+                    </div>
+                    <div className="flex gap-1">
+                      <button type="button" onClick={() => adjustStat(active, 'hp', -1)} className="rounded border border-rose-700 bg-rose-950 px-2.5 py-1 text-xs font-bold">-</button>
+                      <button type="button" onClick={() => adjustStat(active, 'hp', 1)} className="rounded border border-rose-700 bg-rose-950 px-2.5 py-1 text-xs font-bold">+</button>
+                    </div>
+                  </div>
+                  <div className="d2-mana flex items-center justify-between rounded p-2.5">
+                    <div>
+                      <div className="text-[10px] uppercase tracking-wider text-sky-300">Mana (PM)</div>
+                      <div className="text-lg font-bold text-sky-100">{active.pm} <span className="text-xs opacity-70">/ {active.pmMax}</span></div>
+                    </div>
+                    <div className="flex gap-1">
+                      <button type="button" onClick={() => adjustStat(active, 'pm', -1)} className="rounded border border-sky-700 bg-sky-950 px-2.5 py-1 text-xs font-bold">-</button>
+                      <button type="button" onClick={() => adjustStat(active, 'pm', 1)} className="rounded border border-sky-700 bg-sky-950 px-2.5 py-1 text-xs font-bold">+</button>
+                    </div>
+                  </div>
+                </div>
+
+                <div className="d2-slot flex items-center justify-between rounded p-2.5">
+                  <div>
+                    <div className="text-[10px] uppercase tracking-wider text-emerald-300">Armadura (PA)</div>
+                    <div className="text-base font-bold text-emerald-100">{active.pa} <span className="text-xs opacity-70">/ {active.paMax}</span></div>
+                  </div>
+                  <div className="flex gap-1">
+                    <button type="button" onClick={() => adjustStat(active, 'pa', -1)} className="d2-btn rounded px-2.5 py-1 text-xs font-bold">-</button>
+                    <button type="button" onClick={() => adjustStat(active, 'pa', 1)} className="d2-btn rounded px-2.5 py-1 text-xs font-bold">+</button>
+                  </div>
+                </div>
+
+                <div>
+                  <div className="mb-2 text-[11px] uppercase tracking-wider text-[#c99a42]">Atributos</div>
+                  <div className="grid grid-cols-5 gap-2">
+                    {ATTR_KEYS.map((k) => (
+                      <div key={k} className="d2-slot rounded p-2 text-center">
+                        <div className="text-[11px] font-bold text-[#c99a42]">{k}</div>
+                        <div className="mt-0.5 text-lg font-bold text-[#f5ebd1]">{active.attrs[k] || 0}</div>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+
+                <div>
+                  <div className="mb-2 text-[11px] uppercase tracking-wider text-[#c99a42]">Especiais</div>
+                  <div className="grid grid-cols-1 gap-1.5 sm:grid-cols-3">
+                    {spells.map((sp) => (
+                      <button
+                        key={sp.name}
+                        type="button"
+                        disabled={active.pm < sp.cost}
+                        onClick={() => castSpell(active, sp, true)}
+                        className="d2-slot rounded p-2 text-left disabled:opacity-40"
+                      >
+                        <div className="flex items-center justify-between text-xs font-bold text-[#f5d487]">
+                          <span>{sp.name}</span>
+                          <span>{sp.cost} PM</span>
+                        </div>
+                        <div className="mt-0.5 text-[10px] text-[#cbb892]">{sp.effect}</div>
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                <div className="flex flex-wrap gap-1.5 border-t border-[#594626] pt-3">
+                  {[['ATK F', 'F', '⚔️ Atacar'], ['PdF', 'PdF', '💥 PdF'], ['Def', 'A', '🛡️ Defesa'], ['Esq', 'H', '👣 Esquiva']].map(([label, key, btnLabel]) => (
+                    <button key={key} type="button" onClick={() => performRoll(active, key, label, true)} className="d2-btn rounded px-3 py-1.5 text-xs font-bold">
+                      {btnLabel}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            ) : (
+              <div className="d2-panel rounded-md p-6 text-center text-sm text-[#cbb892]">
+                Nenhuma ficha disponível. Clique em <strong>+ Ficha</strong>{gm ? ' ou + NPC' : ''} para criar uma.
+              </div>
+            )}
+          </div>
+        </main>
+      )}
+
+      {deleteTarget && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4">
+          <div className="d2-panel w-full max-w-xs space-y-3 rounded-lg p-4">
+            <h2 className="font-diablo text-sm font-bold text-rose-300">Apagar ficha</h2>
+            <p className="text-xs text-[#e6d6b5]">Tem certeza que deseja apagar a ficha de <strong>{deleteTarget.name}</strong>?</p>
+            <div className="flex justify-end gap-2">
+              <button type="button" onClick={() => setDeleteId(null)} className="rounded bg-[#2a2015] px-3 py-1.5 text-xs">Cancelar</button>
+              <button type="button" onClick={confirmDelete} className="d2-btn-danger rounded px-3 py-1.5 text-xs font-bold">Apagar</button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {roomModal && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-3">
           <form onSubmit={submitRoom} className="w-full max-w-sm space-y-3 rounded-2xl bg-[#202c33] p-4">
             <div className="flex items-center justify-between">
               <h2 className="text-sm font-bold">Trocar código da sala</h2>
-              <button type="button" onClick={() => setRoomModal(false)}><X className="h-4 w-4" /></button>
+              <button type="button" aria-label="Fechar" onClick={() => setRoomModal(false)}><X className="h-4 w-4" /></button>
             </div>
+            <label htmlFor="room-input" className="block text-xs font-semibold text-slate-200">Código da sala</label>
             <input
+              id="room-input"
+              autoFocus
               value={roomInput}
-              onChange={(e) => setRoomInput(e.target.value)}
+              maxLength={LIMITS.roomCodeMax}
+              onChange={(e) => setRoomInput(e.target.value.toUpperCase())}
               placeholder="Ex.: GRIM01"
               className="w-full rounded-lg bg-[#2a3942] px-3 py-2 font-mono text-sm uppercase outline-none"
             />
+            {isPredictableRoomCode(roomInput) && (
+              <p className="text-[11px] text-amber-300">
+                ⚠️ Código previsível: quem adivinhar entra na mesa. Para uma sala nova, gere um código forte.
+              </p>
+            )}
+            <button
+              type="button"
+              onClick={() => setRoomInput(generateRoomCode())}
+              className="w-full rounded-lg border border-amber-300/40 bg-[#111b21] px-3 py-1.5 text-xs font-bold text-amber-300"
+            >
+              🎲 Gerar código forte para sala nova
+            </button>
             <div className="flex justify-end gap-2">
               <button type="button" onClick={() => setRoomModal(false)} className="rounded-lg bg-[#2a3942] px-3 py-1.5 text-xs font-semibold">Cancelar</button>
               <button type="submit" className="rounded-lg bg-[#00a884] px-4 py-1.5 text-xs font-bold text-[#111b21]">Entrar</button>
@@ -461,58 +1661,140 @@ export default function GrimorioVTT() {
 
       {gmModal && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-3">
-          <form onSubmit={submitGm} className="w-full max-w-sm space-y-3 rounded-2xl bg-[#202c33] p-4">
+          <form onSubmit={submitGm} className="d2-panel w-full max-w-xs space-y-3 rounded-lg p-4">
             <div className="flex items-center justify-between">
-              <h2 className="text-sm font-bold">{gmPin ? 'Entrar como Mestre' : 'Definir senha do Mestre'}</h2>
-              <button type="button" onClick={() => setGmModal(false)}><X className="h-4 w-4" /></button>
+              <h2 className="font-diablo text-sm font-bold text-amber-300">
+                {gmPinHash || gmPinPlain ? 'Entrar como GM' : 'Definir senha do GM'}
+              </h2>
+              <button type="button" aria-label="Fechar" onClick={() => setGmModal(false)}><X className="h-4 w-4" /></button>
             </div>
+            <label htmlFor="gm-pin" className="block text-xs font-semibold text-[#e6d6b5]">Senha do GM</label>
             <input
+              id="gm-pin"
               type="password"
+              autoFocus
+              autoComplete="off"
               value={gmInput}
               onChange={(e) => setGmInput(e.target.value)}
-              placeholder={gmPin ? 'Digite a senha do Mestre' : 'Crie uma senha (opcional)'}
-              className="w-full rounded-lg bg-[#2a3942] px-3 py-2 text-sm outline-none"
+              placeholder={gmPinHash || gmPinPlain ? 'Senha do GM' : 'Crie uma senha (opcional)'}
+              className="w-full rounded border border-[#6b542c] bg-[#0b0907] px-3 py-2 text-sm text-[#f5ebd1] outline-none"
             />
+            {gmError && <p className="text-xs text-rose-400">{gmError}</p>}
             <div className="flex justify-end gap-2">
-              <button type="button" onClick={() => setGmModal(false)} className="rounded-lg bg-[#2a3942] px-3 py-1.5 text-xs font-semibold">Cancelar</button>
-              <button type="submit" className="rounded-lg bg-amber-500 px-4 py-1.5 text-xs font-bold text-slate-950">Entrar</button>
+              <button type="button" onClick={() => setGmModal(false)} className="rounded bg-[#2a2015] px-3 py-1.5 text-xs">Cancelar</button>
+              <button type="submit" className="d2-btn rounded px-4 py-1.5 text-xs font-bold">Entrar</button>
             </div>
           </form>
         </div>
       )}
 
       {modal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-3">
-          <form onSubmit={saveChar} className="w-full max-w-md space-y-3 rounded-2xl bg-[#202c33] p-4">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-3">
+          <form onSubmit={saveChar} className="d2-panel max-h-[92dvh] w-full max-w-sm space-y-3 overflow-y-auto rounded-lg p-4">
             <div className="flex items-center justify-between">
-              <h2 className="text-sm font-bold">{editId ? 'Editar Ficha' : 'Nova Ficha (máx. 5 pts)'}</h2>
-              <div className="flex gap-1.5">
-                {!editId && <button type="button" onClick={randomizeForm} className="rounded bg-amber-500 px-2 py-1 text-[11px] font-bold text-slate-950">Randômico</button>}
-                <button type="button" onClick={() => setModal(false)}><X className="h-4 w-4" /></button>
+              <h2 className="font-diablo text-sm font-bold text-[#f5d487]">
+                {editId ? 'Editar ficha' : form.isNpc ? 'Novo NPC' : 'Nova ficha (máx. 5 pts)'}
+              </h2>
+              <div className="flex items-center gap-2">
+                <button type="button" onClick={() => setForm(randomForm(form.isNpc))} className="d2-btn rounded px-2 py-0.5 text-xs">🎲 Aleatório</button>
+                <button type="button" aria-label="Fechar" onClick={() => setModal(false)}><X className="h-4 w-4" /></button>
               </div>
             </div>
-            <input value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} placeholder="Nome" className="w-full rounded-lg bg-[#2a3942] px-3 py-2 text-sm" />
-            <div className="flex gap-2">
-              <select value={form.cls} onChange={(e) => setForm({ ...form, cls: e.target.value })} className="flex-1 rounded-lg bg-[#2a3942] px-3 py-2 text-sm">
-                {CLASSES.map((cl) => <option key={cl}>{cl}</option>)}
+
+            <label htmlFor="char-name" className="block text-xs font-semibold text-[#e6d6b5]">Nome</label>
+            <input
+              id="char-name"
+              autoFocus
+              value={form.name}
+              maxLength={LIMITS.name}
+              onChange={(e) => setForm({ ...form, name: e.target.value })}
+              placeholder="Nome"
+              className="w-full rounded border border-[#6b542c] bg-[#0b0907] px-3 py-2 text-sm text-[#f5ebd1] outline-none"
+            />
+
+            <div className="flex items-center justify-between gap-2">
+              <label htmlFor="char-class" className="sr-only">Classe</label>
+              <select
+                id="char-class"
+                value={form.cls}
+                onChange={(e) => setForm({ ...form, cls: e.target.value })}
+                className="rounded border border-[#6b542c] bg-[#0b0907] px-3 py-2 text-sm text-[#f5ebd1] outline-none"
+              >
+                {CLASSES.map((cl) => <option key={cl} value={cl}>{cl}</option>)}
               </select>
-              <div className="flex items-center gap-1">
-                {COLORS.map((col) => (
-                  <button key={col} type="button" onClick={() => setForm({ ...form, color: col })} className={'h-6 w-6 rounded-full ' + (form.color === col ? 'ring-2 ring-white' : '')} style={{ backgroundColor: col }} />
+              <div className="flex flex-wrap justify-end gap-1">
+                {(form.isNpc ? NPC_COLORS : COLORS).map((col) => (
+                  <button
+                    key={col}
+                    type="button"
+                    onClick={() => setForm({ ...form, color: col })}
+                    style={{ backgroundColor: col }}
+                    className={`h-6 w-6 rounded-full border-2 ${form.color === col ? 'border-white' : 'border-transparent'}`}
+                    aria-label={`Cor ${col}`}
+                    aria-pressed={form.color === col}
+                    title="Cor"
+                  />
                 ))}
               </div>
             </div>
+
+            <div>
+              <div className="mb-1 text-[11px] uppercase tracking-wider text-[#c99a42]">{form.isNpc ? 'Avatar do NPC' : 'Rosto'}</div>
+              <div className="flex flex-wrap gap-1.5">
+                {(form.isNpc ? NPC_AVATARS : PLAYER_AVATARS).map((face) => (
+                  <button
+                    key={face}
+                    type="button"
+                    onClick={() => setForm({ ...form, avatar: face })}
+                    aria-label={`Avatar ${face}`}
+                    aria-pressed={form.avatar === face}
+                    className={`rounded border px-2 py-1 text-lg ${form.avatar === face ? 'border-[#f5d487] bg-[#4b3818]' : 'border-[#4d402c] bg-[#14110e]'}`}
+                  >
+                    {face}
+                  </button>
+                ))}
+              </div>
+            </div>
+
             <div className="grid grid-cols-5 gap-1.5">
-              {['F', 'H', 'R', 'A', 'PdF'].map((k) => (
-                <div key={k} className="rounded bg-[#111b21] p-1.5 text-center">
-                  <div className="text-[10px] text-[#8696a0]">{k}</div>
-                  <input type="number" min="0" value={form.attrs[k]} onChange={(e) => setForm({ ...form, attrs: { ...form.attrs, [k]: Number(e.target.value) || 0 } })} className="w-full bg-transparent text-center text-sm font-bold" />
+              {ATTR_KEYS.map((k) => (
+                <div key={k} className="d2-slot rounded p-1.5 text-center">
+                  <div className="text-[10px] font-bold text-[#c99a42]">{k}</div>
+                  <div className="mt-1 flex items-center justify-center gap-1">
+                    <button
+                      type="button"
+                      onClick={() => setForm({ ...form, attrs: { ...form.attrs, [k]: clamp((form.attrs[k] || 0) - 1, 0, 20) } })}
+                      className="rounded bg-[#2a2015] px-1.5 text-xs"
+                    >-</button>
+                    <span className="text-xs font-bold">{form.attrs[k] || 0}</span>
+                    <button
+                      type="button"
+                      onClick={() => setForm({ ...form, attrs: { ...form.attrs, [k]: clamp((form.attrs[k] || 0) + 1, 0, 20) } })}
+                      className="rounded bg-[#2a2015] px-1.5 text-xs"
+                    >+</button>
+                  </div>
                 </div>
               ))}
             </div>
-            <div className="flex items-center justify-between text-xs">
-              <span className={!editId && formPts > 5 ? 'text-rose-400 font-bold' : 'text-[#8696a0]'}>Pts: {formPts}{!editId ? '/5' : ''} • {getRank(form.cls, formPts)}</span>
-              <button type="submit" disabled={!editId && formPts > 5} className="rounded-lg bg-[#00a884] px-4 py-1.5 font-bold text-[#111b21] disabled:opacity-40">Salvar</button>
+
+            <div className="flex items-center justify-between gap-2 pt-1">
+              {gm && editId ? (
+                <button type="button" onClick={() => { setModal(false); setDeleteId(editId); }} className="d2-btn-danger rounded px-3 py-1.5 text-xs font-bold">🗑️ Apagar</button>
+              ) : (
+                <span className={`text-xs ${!editId && !form.isNpc && formPts > 5 ? 'font-bold text-rose-400' : 'text-[#cbb892]'}`}>
+                  Pts: {formPts}{!editId && !form.isNpc ? '/5' : ''} • {form.isNpc ? 'NPC' : getRank(form.cls, formPts)}
+                </span>
+              )}
+              <div className="flex gap-2">
+                <button type="button" onClick={() => setModal(false)} className="rounded bg-[#2a2015] px-3 py-1.5 text-xs">Cancelar</button>
+                <button
+                  type="submit"
+                  disabled={!editId && !form.isNpc && formPts > 5}
+                  className="d2-btn rounded px-4 py-1.5 text-xs font-bold disabled:opacity-40"
+                >
+                  Salvar
+                </button>
+              </div>
             </div>
           </form>
         </div>

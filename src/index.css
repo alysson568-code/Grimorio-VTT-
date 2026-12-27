@@ -1,1 +1,100 @@
 @import "tailwindcss";
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  height: 100%;
+  margin: 0;
+  font-family: Inter, system-ui, -apple-system, sans-serif;
+  background: #0b141a;
+  color: #e9edef;
+  overflow: hidden;
+}
+
+.font-diablo {
+  font-family: Georgia, "Times New Roman", serif;
+}
+
+.d2-panel {
+  background:
+    radial-gradient(circle at 50% 0%, rgba(168, 125, 52, 0.14), transparent 55%),
+    linear-gradient(180deg, #181410 0%, #0d0b09 100%);
+  border: 2px solid #7d6235;
+  outline: 1px solid #2b2113;
+  box-shadow:
+    inset 0 0 0 1px rgba(242, 203, 121, 0.18),
+    inset 0 0 28px rgba(0, 0, 0, 0.85),
+    0 12px 32px rgba(0, 0, 0, 0.65);
+}
+
+.d2-slot {
+  background: linear-gradient(180deg, #1b1611 0%, #0c0a08 100%);
+  border: 1px solid #7d6235;
+  box-shadow: inset 0 0 12px rgba(0, 0, 0, 0.9);
+}
+
+.d2-btn {
+  background: linear-gradient(180deg, #4b3818 0%, #24190a 100%);
+  border: 1px solid #9e7a3b;
+  color: #f5d487;
+  box-shadow: inset 0 1px 0 rgba(255, 225, 150, 0.28), 0 2px 6px rgba(0, 0, 0, 0.5);
+}
+
+.d2-btn:hover {
+  filter: brightness(1.12);
+}
+
+.d2-btn-danger {
+  background: linear-gradient(180deg, #5a1818 0%, #2a0a0a 100%);
+  border: 1px solid #a12c2c;
+  color: #ffd7d7;
+}
+
+.d2-life {
+  background: linear-gradient(180deg, #2d0909 0%, #140404 100%);
+  border: 1px solid #8c2626;
+  box-shadow: inset 0 0 12px rgba(220, 38, 38, 0.3);
+}
+
+.d2-mana {
+  background: linear-gradient(180deg, #0b1c3d 0%, #050c1d 100%);
+  border: 1px solid #2b55a8;
+  box-shadow: inset 0 0 12px rgba(59, 130, 246, 0.3);
+}
+
+.wa-bubble-me {
+  background: #005c4b;
+  border-radius: 12px 2px 12px 12px;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.35);
+}
+
+.wa-bubble-other {
+  background: #202c33;
+  border-radius: 2px 12px 12px 12px;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.35);
+}
+
+.wa-bubble-roll-me {
+  background: #0b4f6c;
+  border-radius: 12px 2px 12px 12px;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.35);
+}
+
+.wa-bubble-roll-other {
+  background: #1b3140;
+  border-radius: 2px 12px 12px 12px;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.35);
+}
+
+/* Foco visível para navegação por teclado */
+:focus-visible {
+  outline: 2px solid #f5d487;
+  outline-offset: 2px;
+}
+
+button:disabled {
+  cursor: not-allowed;
+}
