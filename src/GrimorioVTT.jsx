@@ -56,11 +56,18 @@ import { SCENE_IMAGES } from './lib/sceneImages.js';
 import { FACE_IMAGES, LEGACY_FACE } from './lib/faceImages.js';
 import { ITEM_IMAGES } from './lib/itemImages.js';
 import { DICE_IMAGE } from './lib/diceImage.js';
+import { NARRATOR_IMAGE } from './lib/narratorImage.js';
 
 // Rosto do personagem: retrato redondo com aro; emojis de sistema
 // (📜 ✨ 😵) e legados sem retrato aparecem como emoji mesmo.
-function Face({ avatar, size = 20, ring }) {
-  const src = FACE_IMAGES[avatar] || FACE_IMAGES[LEGACY_FACE[avatar]];
+const NPC_FACE_BY_NAME = [
+  [/goblin/i, 'n1'], [/orc/i, 'n2'], [/esqueleto/i, 'n3'], [/vampiro/i, 'n4'],
+  [/zumbi/i, 'n5'], [/xam[ãa]/i, 'n7'], [/dem[ôo]nio/i, 'n8'],
+];
+function Face({ avatar, size = 20, ring, name }) {
+  const byName = name && NPC_FACE_BY_NAME.find(([re]) => re.test(name))?.[1];
+  const src = (name && /narrador/i.test(name) ? NARRATOR_IMAGE : null)
+    || FACE_IMAGES[byName] || FACE_IMAGES[avatar] || FACE_IMAGES[LEGACY_FACE[avatar]];
   if (!src) return <span aria-hidden="true">{avatar}</span>;
   return (
     <img
@@ -1436,17 +1443,30 @@ export default function GrimorioVTT() {
               </div>
             )}
             <div className="flex flex-col gap-1.5">
-              {msgs.map((m) => {
+              {msgs.map((m, mi) => {
+                if (/digitando/i.test(m.text || '')) {
+                  const fresh = Date.now() - (m.createdAt || m.ts || 0) < 25000;
+                  if (!fresh || mi !== msgs.length - 1) return null;
+                  return (
+                    <div key={m.id} className="flex max-w-[88%] items-end gap-1.5 self-start">
+                      <span className="shrink-0 pb-0.5"><Face avatar={m.avatar} size={30} ring={m.color} name={m.author} /></span>
+                      <div style={bubbleStyle(m.color)} className="wa-bubble-other animate-pulse px-3 py-1.5 text-[13px] italic text-violet-100">
+                        ✍️ {m.author} digitando...
+                      </div>
+                    </div>
+                  );
+                }
                 const isNarrate = m.kind === 'narrate' || m.kind === 'system' || m.kind === 'clear';
                 const isRoll = m.kind === 'roll' || m.kind === 'spell';
                 const isCrit = m.kind === 'crit' || m.kind === 'dead';
                 const isAlert = m.kind === 'zero' || m.kind === 'ko' || m.kind === 'armor';
+                const hideMeta = isNarrate || /narrador|sistema/i.test(m.author || '');
                 const isMe = !isNarrate && ((authUid && m.authorUid === authUid) || (m.ownerId && (m.ownerId === playerId || m.ownerId === authUid)) || (active && m.author === active.name));
 
                 if (isNarrate) {
                   return (
                     <div key={m.id} className="narrate-card mx-auto my-1 max-w-[88%] rounded-2xl px-3 py-1.5 text-center">
-                      <div className="text-[10px] font-bold text-amber-300"><Face avatar={m.avatar} size={16} /> {m.author}</div>
+                      <div className="text-[10px] font-bold text-amber-300"><Face avatar={m.avatar} size={16} name={m.author} /> {m.author}</div>
                       <p className="break-words text-xs text-amber-100">{m.text}</p>
                       <div className="mt-0.5 text-[10px] text-slate-300">{m.time}</div>
                     </div>
@@ -1470,8 +1490,8 @@ export default function GrimorioVTT() {
                       </div>
                       <div className="min-w-0">
                         <div className="flex items-center gap-1.5 text-[11px] font-bold text-violet-200">
-                          <Face avatar={m.avatar} size={18} ring={m.color} /> {m.author} rolou
-                          <span className="font-normal text-[#a9bcc4]">({m.hpText})</span>
+                          <Face avatar={m.avatar} size={18} ring={m.color} name={m.author} /> {m.author} rolou
+                          {!hideMeta && <span className="font-normal text-[#a9bcc4]">({m.hpText})</span>}
                         </div>
                         <p className="break-words text-[13px] font-semibold leading-snug">{m.text}</p>
                         {m.kind === 'crit' && (
@@ -1487,12 +1507,12 @@ export default function GrimorioVTT() {
 
                 return (
                   <div key={m.id} className={`flex max-w-[88%] items-end gap-1.5 ${isMe ? 'flex-row-reverse self-end' : 'self-start'}`}>
-                    <span className="shrink-0 pb-0.5"><Face avatar={m.avatar} size={30} ring={m.color} /></span>
+                    <span className="shrink-0 pb-0.5"><Face avatar={m.avatar} size={30} ring={m.color} name={m.author} /></span>
                     <div style={bubbleStyle(m.color)} className={`${bubbleClass} min-w-0 px-3 py-1.5 text-[#e9edef]`}>
                     {!isMe && (
                       <div className="text-[11px] font-bold" style={{ color: m.color }}>
                         {m.author}
-                        <span className="font-normal text-[#a9bcc4]"> ({m.hpText}){m.rank ? ` • ${m.rank}` : ''}</span>
+                        {!hideMeta && <span className="font-normal text-[#a9bcc4]"> ({m.hpText}){m.rank ? ` • ${m.rank}` : ''}</span>}
                       </div>
                     )}
                     <p className="break-words text-[13px] leading-snug">{m.text}</p>
