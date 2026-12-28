@@ -1630,7 +1630,7 @@ export default function GrimorioVTT() {
                   if (!fresh || mi !== msgs.length - 1) return null;
                   return (
                     <div key={m.id} className="flex max-w-[88%] items-end gap-1.5 self-start">
-                      <span className="shrink-0 pb-0.5"><Face avatar={m.avatar} size={30} ring={m.color} name={m.author} /></span>
+                      <span className="shrink-0 pb-0.5"><Face avatar={m.avatar} size={46} ring={m.color} name={m.author} /></span>
                       <div style={bubbleStyle(m.color)} className="wa-bubble-other animate-pulse px-3 py-1.5 text-[13px] italic text-violet-100">
                         ✍️ {m.author} digitando...
                       </div>
@@ -1671,7 +1671,7 @@ export default function GrimorioVTT() {
                       </div>
                       <div className="min-w-0">
                         <div className="flex items-center gap-1.5 text-[11px] font-bold text-violet-200">
-                          <Face avatar={m.avatar} size={18} ring={m.color} name={m.author} /> {m.author} rolou
+                          <Face avatar={m.avatar} size={26} ring={m.color} name={m.author} /> {m.author} rolou
                           {!hideMeta && <span className="font-normal text-[#a9bcc4]">({m.hpText})</span>}
                         </div>
                         <p className="break-words text-[13px] font-semibold leading-snug">{m.text}</p>
@@ -1694,7 +1694,7 @@ export default function GrimorioVTT() {
 
                 return (
                   <div key={m.id} className={`flex max-w-[88%] items-end gap-1.5 ${isMe ? 'flex-row-reverse self-end' : 'self-start'}`}>
-                    <span className="shrink-0 pb-0.5"><Face avatar={m.avatar} size={30} ring={m.color} name={m.author} /></span>
+                    <span className="shrink-0 pb-0.5"><Face avatar={m.avatar} size={46} ring={m.color} name={m.author} /></span>
                     <div style={{ ...bubbleStyle(m.color), '--bubble-color': /^#[0-9a-f]{6}$/i.test(m.color || '') ? m.color : '#8b5cf6' }} className={`${bubbleClass} ${isShout ? 'shout-bubble' : isSpeech ? (isMe ? 'speech-bubble-me' : 'speech-bubble-other') : ''} min-w-0 px-3 py-1.5 text-[#e9edef]`}>
                     {!isMe && (
                       <div className="text-[11px] font-bold" style={{ color: m.color }}>
@@ -1736,7 +1736,7 @@ export default function GrimorioVTT() {
                     onClick={() => setActiveId(c.id)}
                     className={`flex shrink-0 items-center gap-1.5 rounded-full px-2.5 py-1 text-[11px] font-semibold ${c.id === active?.id ? 'btn-arcano ring-1 ring-violet-300' : 'btn-arcano opacity-80'}`}
                   >
-                    <Face avatar={c.avatar} size={20} ring={c.color} />
+                    <Face avatar={c.avatar} size={26} ring={c.color} />
                     <span>{c.name}{c.isNpc ? ' (NPC)' : ''}</span>
                     <span className="text-[#a9bcc4]">{c.hp}/{c.hpMax}</span>
                     <StatusBadge char={c} />
@@ -1747,7 +1747,7 @@ export default function GrimorioVTT() {
 
             {active ? (
               <div className="flex items-center justify-between gap-2 overflow-x-auto rounded-xl border border-amber-300/20 bg-[#111b21] px-2.5 py-1.5 text-[11px]">
-                <span className="flex shrink-0 items-center gap-1.5 font-bold text-amber-300"><Face avatar={active.avatar} size={22} ring={active.color} /> {active.name} <StatusBadge char={active} always /></span>
+                <span className="flex shrink-0 items-center gap-1.5 font-bold text-amber-300"><Face avatar={active.avatar} size={34} ring={active.color} /> {active.name} <StatusBadge char={active} always /></span>
                 <div className="flex shrink-0 items-center gap-2">
                   {statControls(active, 'hp', 'PV', <Heart className="h-3 w-3" />, 'border-rose-500/30 bg-rose-950/40 text-rose-200')}
                   {statControls(active, 'pm', 'PM', <Droplets className="h-3 w-3" />, 'border-sky-500/30 bg-sky-950/40 text-sky-200')}
@@ -1854,7 +1854,7 @@ export default function GrimorioVTT() {
                   onClick={() => setActiveId(c.id)}
                   className={`${active && active.id === c.id ? 'd2-btn' : 'd2-slot text-[#c7b899]'} rounded px-2.5 py-1 text-xs font-bold`}
                 >
-                  <Face avatar={c.avatar} size={20} ring={c.color} /> {c.name} {c.isNpc ? '(NPC)' : ''}
+                  <Face avatar={c.avatar} size={26} ring={c.color} /> {c.name} {c.isNpc ? '(NPC)' : ''}
                 </button>
               ))}
             </div>
