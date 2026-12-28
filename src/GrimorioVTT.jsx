@@ -228,6 +228,16 @@ const sumA = (a = {}) => ATTR_KEYS.reduce((s, k) => s + (Number(a?.[k]) || 0), 0
 const getRank = (cls, pts) => (RANKS[cls] || RANKS.Guerreiro).find(([min]) => pts >= min)?.[1] || 'Recruta';
 const nowT = () => new Date().toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
 
+// Balão na cor do personagem: fundo tingido + borda e brilho da cor da ficha.
+const bubbleStyle = (color) => {
+  const c = /^#[0-9a-fA-F]{6}$/.test(color || '') ? color : '#8b5cf6';
+  return {
+    background: `linear-gradient(135deg, ${c}3d, rgba(13,10,31,0.62) 72%)`,
+    borderColor: `${c}b3`,
+    boxShadow: `0 4px 16px rgba(0,0,0,0.35), 0 0 12px ${c}40, inset 0 1px 0 rgba(255,255,255,0.14)`,
+  };
+};
+
 const INIT_CHARS = [
   normalizeChar({ id: 'c1', name: 'Aldric', cls: 'Guerreiro', avatar: '🧔🏻', color: '#22c55e', isNpc: false, attrs: { F: 2, H: 1, R: 2, A: 1, PdF: 1 }, hp: 10, hpMax: 10 }),
   normalizeChar({ id: 'npc1', name: 'Esqueleto', cls: 'Guerreiro', avatar: 'n3', color: '#ef4444', isNpc: true, attrs: { F: 2, H: 1, R: 1, A: 1, PdF: 0 }, hp: 5, hpMax: 5 }),
@@ -1446,7 +1456,7 @@ export default function GrimorioVTT() {
                 if (isRoll || m.kind === 'crit') {
                   const pts = (m.text.match(/(\d+) PONTOS/) || [])[1] || '0';
                   return (
-                    <div key={m.id} className={`roll-card flex max-w-[88%] items-center gap-3 px-3 py-2.5 text-[#e9edef] ${isMe ? 'self-end' : 'self-start'}`}>
+                    <div key={m.id} style={bubbleStyle(m.color)} className={`roll-card flex max-w-[88%] items-center gap-3 px-3 py-2.5 text-[#e9edef] ${isMe ? 'self-end' : 'self-start'}`}>
                       <div className="relative h-16 w-16 shrink-0">
                         <img
                           src={DICE_IMAGE}
@@ -1478,7 +1488,7 @@ export default function GrimorioVTT() {
                 return (
                   <div key={m.id} className={`flex max-w-[88%] items-end gap-1.5 ${isMe ? 'flex-row-reverse self-end' : 'self-start'}`}>
                     <span className="shrink-0 pb-0.5"><Face avatar={m.avatar} size={30} ring={m.color} /></span>
-                    <div className={`${bubbleClass} min-w-0 px-3 py-1.5 text-[#e9edef]`}>
+                    <div style={bubbleStyle(m.color)} className={`${bubbleClass} min-w-0 px-3 py-1.5 text-[#e9edef]`}>
                     {!isMe && (
                       <div className="text-[11px] font-bold" style={{ color: m.color }}>
                         {m.author}
