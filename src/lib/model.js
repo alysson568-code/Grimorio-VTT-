@@ -408,3 +408,16 @@ export function isOwnChar(char, { uid: authUid, playerId } = {}) {
   if (authUid && (char.ownerUid === authUid || char.ownerId === authUid)) return true;
   return Boolean(playerId && char.ownerId === playerId);
 }
+
+// Status de saúde pelo PV: perdeu 50% = Machucado, perdeu 80% = Sangrando,
+// PV 0 = Desmaiado, PV -1 = Morto.
+export function charStatus(hp, hpMax) {
+  const max = Math.max(1, Number(hpMax) || 1);
+  const cur = Number(hp) || 0;
+  if (cur <= -1) return { id: 'morto', label: 'Morto', icon: '☠️', color: '#94a3b8', level: 4 };
+  if (cur === 0) return { id: 'desmaiado', label: 'Desmaiado', icon: '😵', color: '#fb923c', level: 3 };
+  const pct = cur / max;
+  if (pct <= 0.2) return { id: 'sangrando', label: 'Sangrando', icon: '🩸', color: '#ef4444', level: 2 };
+  if (pct <= 0.5) return { id: 'machucado', label: 'Machucado', icon: '🤕', color: '#f59e0b', level: 1 };
+  return { id: 'saudavel', label: 'Saudável', icon: '💚', color: '#22c55e', level: 0 };
+}

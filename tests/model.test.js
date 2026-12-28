@@ -18,6 +18,7 @@ import {
   serializeMsg,
   validateChar,
   validateMsg,
+  charStatus,
 } from '../src/lib/model.js';
 
 test('normalizeChar completa ficha legada sem apagar dados', () => {
@@ -147,4 +148,16 @@ test('equipamentos: custo, bônus e arma quebrada sem bônus', () => {
   assert.equal(equipmentBonus(broken).F, 0);
   assert.equal(equipmentBonus(broken).A, 1);
   assert.deepEqual(validateChar(serializeChar(c)), []);
+});
+
+test('status de saúde pelo PV', () => {
+  assert.equal(charStatus(10, 10).id, 'saudavel');
+  assert.equal(charStatus(6, 10).id, 'saudavel');
+  assert.equal(charStatus(5, 10).id, 'machucado');
+  assert.equal(charStatus(3, 10).id, 'machucado');
+  assert.equal(charStatus(2, 10).id, 'sangrando');
+  assert.equal(charStatus(1, 10).id, 'sangrando');
+  assert.equal(charStatus(0, 10).id, 'desmaiado');
+  assert.equal(charStatus(-1, 10).id, 'morto');
+  assert.equal(normalizeChar({ hp: -9, hpMax: 10 }).hp, -1);
 });

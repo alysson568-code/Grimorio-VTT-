@@ -51,12 +51,28 @@ import {
   validateChar,
   validateMsg,
   weaponOf,
+  charStatus,
 } from './lib/model.js';
 import { SCENE_IMAGES } from './lib/sceneImages.js';
 import { FACE_IMAGES, LEGACY_FACE } from './lib/faceImages.js';
 import { ITEM_IMAGES } from './lib/itemImages.js';
 import { DICE_IMAGE } from './lib/diceImage.js';
 import { NARRATOR_IMAGE } from './lib/narratorImage.js';
+
+// Selo de status de saúde (💚 Saudável, 🤕 Machucado, 🩸 Sangrando,
+// 😵 Desmaiado, ☠️ Morto).
+function StatusBadge({ char, always = false }) {
+  const st = charStatus(char.hp, char.hpMax);
+  if (!always && st.level === 0) return null;
+  return (
+    <span
+      className={`inline-flex shrink-0 items-center gap-1 rounded-full border px-2 py-0.5 text-[10px] font-extrabold ${st.level >= 2 ? 'animate-pulse' : ''}`}
+      style={{ color: st.color, borderColor: `${st.color}88`, background: `${st.color}22` }}
+    >
+      {st.icon} {st.label}
+    </span>
+  );
+}
 
 // Rosto do personagem: retrato redondo com aro; emojis de sistema
 // (📜 ✨ 😵) e legados sem retrato aparecem como emoji mesmo.
@@ -845,7 +861,9 @@ export default function GrimorioVTT() {
       id: uid('m'),
       author: author || char?.name || 'Narrador (GM)',
       avatar: avatar || char?.avatar || '📜',
-      hpText: hpText || (char ? `PV ${char.hp}/${char.hpMax}` : 'PV -'),
+      hpText: hpText || (char
+        ? `PV ${char.hp}/${char.hpMax}${charStatus(char.hp, char.hpMax).level >= 1 ? ` • ${charStatus(char.hp, char.hpMax).icon} ${charStatus(char.hp, char.hpMax).label}` : ''}`
+        : 'PV -'),
       rank: rank || (char ? (char.isNpc ? 'NPC' : getRank(char.cls, sumA(char.attrs))) : 'Mestre'),
       isNpc: isNpc ?? Boolean(char?.isNpc),
       color: color || char?.color || '#f5d487',
@@ -916,9 +934,16 @@ export default function GrimorioVTT() {
     writeStatDelta(char, key, delta, next);
 
     if (key === 'hp') {
-      if (prev > 0 && next === 0) pushMsg({ char: updated, kind: 'ko', avatar: '😵', text: pick(KO_MSGS) });
-      else if (prev > -1 && next === -1) pushMsg({ char: updated, kind: 'dead', avatar: 'n3', text: pick(DEAD_MSGS) });
-      else if (prev <= 0 && next > 0) pushMsg({ char: updated, kind: 'revive', avatar: '✨', text: pick(REVIVE_MSGS) });
+      const before = charStatus(prev, char.hpMax);
+      const after = charStatus(next, char.hpMax);
+      if (after.id === 'morto' && before.id !== 'morto') {
+        pushMsg({ char: updated, kind: 'dead', avatar: 'n3', text: `☠️ ${pick(DEAD_MSGS)}` });
+      } else if (after.level > before.level && after.level >= 1) {
+        const kind = after.level >= 3 ? 'ko' : 'zero';
+        pushMsg({ char: updated, kind, avatar: after.level >= 3 ? '😵' : undefined, text: `${after.icon} Status: ${after.label}! (PV ${next}/${char.hpMax})` });
+      } else if (prev <= 0 && next > 0) {
+        pushMsg({ char: updated, kind: 'revive', avatar: '✨', text: pick(REVIVE_MSGS) });
+      }
     } else if (key === 'pm' && prev > 0 && next === 0) {
       pushMsg({ char: updated, kind: 'zero', avatar: '✨', text: pick(NO_PM_MSGS) });
     } else if (key === 'pa' && prev > 0 && next === 0) {
@@ -1642,6 +1667,7 @@ export default function GrimorioVTT() {
                     <Face avatar={c.avatar} size={20} ring={c.color} />
                     <span>{c.name}{c.isNpc ? ' (NPC)' : ''}</span>
                     <span className="text-[#a9bcc4]">{c.hp}/{c.hpMax}</span>
+                    <StatusBadge char={c} />
                   </button>
                 ))}
               </div>
@@ -1649,7 +1675,7 @@ export default function GrimorioVTT() {
 
             {active ? (
               <div className="flex items-center justify-between gap-2 overflow-x-auto rounded-xl border border-amber-300/20 bg-[#111b21] px-2.5 py-1.5 text-[11px]">
-                <span className="flex shrink-0 items-center gap-1.5 font-bold text-amber-300"><Face avatar={active.avatar} size={22} ring={active.color} /> {active.name}</span>
+                <span className="flex shrink-0 items-center gap-1.5 font-bold text-amber-300"><Face avatar={active.avatar} size={22} ring={active.color} /> {active.name} <StatusBadge char={active} always /></span>
                 <div className="flex shrink-0 items-center gap-2">
                   {statControls(active, 'hp', 'PV', <Heart className="h-3 w-3" />, 'border-rose-500/30 bg-rose-950/40 text-rose-200')}
                   {statControls(active, 'pm', 'PM', <Droplets className="h-3 w-3" />, 'border-sky-500/30 bg-sky-950/40 text-sky-200')}
@@ -1806,7 +1832,16 @@ export default function GrimorioVTT() {
                   <div className="d2-life flex items-center justify-between rounded p-2.5">
                     <div>
                       <div className="text-[10px] uppercase tracking-wider text-rose-300">Vida (PV)</div>
-                      <div className="text-lg font-bold text-rose-100">{active.hp} <span className="text-xs opacity-70">/ {active.hpMax}</span></div>
+                      <div className="flex items-center gap-2 text-lg font-bold text-rose-100">{active.hp} <span className="text-xs opacity-70">/ {active.hpMax}</span> <StatusBadge char={active} always /></div>
+                      <div className="mt-1 h-2 w-36 overflow-hidden rounded-full bg-black/50">
+                        <div
+                          className="h-full rounded-full transition-all"
+                          style={{
+                            width: `${Math.max(0, Math.min(100, (active.hp / Math.max(1, active.hpMax)) * 100))}%`,
+                            background: charStatus(active.hp, active.hpMax).color,
+                          }}
+                        />
+                      </div>
                     </div>
                     <div className="flex gap-1">
                       <button type="button" onClick={() => adjustStat(active, 'hp', -1)} className="rounded border border-rose-700 bg-rose-950 px-2.5 py-1 text-xs font-bold">-</button>
