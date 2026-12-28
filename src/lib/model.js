@@ -16,9 +16,12 @@ export const LIMITS = {
 
 export const CLASSES = ['Guerreiro', 'Ladino', 'Feiticeiro', 'Cavaleiro', 'Mago'];
 export const SCENE_IDS = ['castle', 'forest', 'cave', 'village', 'cemetery'];
-export const PLAYER_AVATARS = ['🧔🏻', '🧔🏼‍♀️', '🧑🏻', '🧑🏿', '👩🏻', '🧔🏻‍♀️', '👩🏿', '👩🏼'];
-export const NPC_AVATARS = ['💀', '👹', '🧟‍♀️', '🥷🏼', '🧛🏾'];
-export const ALLOWED_AVATARS = [...PLAYER_AVATARS, ...NPC_AVATARS, '🧙', '📜', '👋', '😵', '✨', '🛡️'];
+// Rostos são retratos (src/lib/faceImages.js): heróis p1..p12, monstros
+// n1..n8. Os emojis antigos seguem aceitos para fichas/mensagens legadas.
+export const PLAYER_AVATARS = ['p1', 'p2', 'p3', 'p4', 'p5', 'p6', 'p7', 'p8', 'p9', 'p10', 'p11', 'p12'];
+export const NPC_AVATARS = ['n1', 'n2', 'n3', 'n4', 'n5', 'n6', 'n7', 'n8'];
+export const LEGACY_AVATARS = ['🧔🏻', '🧔🏼‍♀️', '🧑🏻', '🧑🏿', '👩🏻', '🧔🏻‍♀️', '👩🏿', '👩🏼', '💀', '👹', '🧟‍♀️', '🥷🏼', '🧛🏾', '🧙'];
+export const ALLOWED_AVATARS = [...PLAYER_AVATARS, ...NPC_AVATARS, ...LEGACY_AVATARS, '📜', '👋', '😵', '✨', '🛡️'];
 export const COLORS = ['#22c55e', '#38bdf8', '#ec4899', '#14b8a6', '#f97316', '#6366f1', '#f59e0b', '#a855f7'];
 export const NPC_COLORS = ['#ef4444', '#a855f7', '#eab308'];
 export const ALLOWED_CHAR_COLORS = [...new Set([...COLORS, ...NPC_COLORS])];
@@ -114,7 +117,7 @@ export function normalizeChar(c, idx = 0) {
   const hpMax = clamp(Math.trunc(Number(c?.hpMax ?? c?.pvMax) || Math.max(5, attrs.R * 5)), 1, LIMITS.statMax);
   const pmMax = clamp(Math.trunc(Number(c?.pmMax ?? attrs.PdF * 5) || 0), 0, LIMITS.statMax);
   const paMax = clamp(Math.trunc(Number(c?.paMax ?? attrs.A * 5) || 0), 0, LIMITS.statMax);
-  const avatar = ALLOWED_AVATARS.includes(c?.avatar) ? c.avatar : isNpc ? '💀' : '🧑🏻';
+  const avatar = ALLOWED_AVATARS.includes(c?.avatar) ? c.avatar : isNpc ? 'n3' : 'p3';
   return {
     id: String(c?.id || `c_${idx}`).slice(0, 64),
     name: String(c?.name || 'Herói').trim().slice(0, LIMITS.name) || 'Herói',
@@ -219,7 +222,7 @@ export function normalizeMsg(m, idx = 0) {
   return {
     id: String(m?.id || `m_${idx}`).slice(0, 64),
     author,
-    avatar: ALLOWED_AVATARS.includes(m?.avatar) ? m.avatar : kind === 'narrate' || kind === 'clear' ? '📜' : m?.isNpc ? '💀' : '🧑🏻',
+    avatar: ALLOWED_AVATARS.includes(m?.avatar) ? m.avatar : kind === 'narrate' || kind === 'clear' ? '📜' : m?.isNpc ? 'n3' : 'p3',
     hpText: String(m?.hpText || 'PV -').slice(0, 20),
     rank: String(m?.rank || (m?.isNpc ? 'NPC' : '')).slice(0, 40),
     isNpc: Boolean(m?.isNpc),

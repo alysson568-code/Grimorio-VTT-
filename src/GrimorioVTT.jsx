@@ -46,6 +46,24 @@ import {
   validateMsg,
 } from './lib/model.js';
 import { SCENE_IMAGES } from './lib/sceneImages.js';
+import { FACE_IMAGES, LEGACY_FACE } from './lib/faceImages.js';
+
+// Rosto do personagem: retrato redondo com aro; emojis de sistema
+// (📜 ✨ 😵) e legados sem retrato aparecem como emoji mesmo.
+function Face({ avatar, size = 20, ring }) {
+  const src = FACE_IMAGES[avatar] || FACE_IMAGES[LEGACY_FACE[avatar]];
+  if (!src) return <span aria-hidden="true">{avatar}</span>;
+  return (
+    <img
+      src={src}
+      alt=""
+      width={size}
+      height={size}
+      className="inline-block shrink-0 rounded-full object-cover align-[-4px]"
+      style={{ width: size, height: size, boxShadow: `0 0 0 1.5px ${ring || 'rgba(196,181,253,0.75)'}, 0 0 8px rgba(124,58,237,0.45)` }}
+    />
+  );
+}
 import {
   Crown,
   Dices,
@@ -185,16 +203,16 @@ const SCENES = [
 ];
 const RANDOM_NAMES = ['Aldric', 'Kael', 'Thorin', 'Dorian', 'Aragorn', 'Garrick', 'Cedric', 'Bram', 'Gandalf', 'Legolas', 'Arya Stark'];
 const NPCS = [
-  { name: 'Soldado Goblin', attrs: { F: 1, H: 2, R: 1, A: 0, PdF: 1 }, hpMax: 5, avatar: '👹' },
-  { name: 'Guerreiro Goblin', attrs: { F: 2, H: 2, R: 1, A: 1, PdF: 0 }, hpMax: 7, avatar: '👹' },
-  { name: 'Goblin Xamã', attrs: { F: 0, H: 2, R: 1, A: 0, PdF: 2 }, hpMax: 6, avatar: '🧙' },
-  { name: 'Soldado Orc', attrs: { F: 2, H: 1, R: 2, A: 1, PdF: 0 }, hpMax: 9, avatar: '👹' },
-  { name: 'Guerreiro Orc', attrs: { F: 3, H: 1, R: 2, A: 1, PdF: 0 }, hpMax: 11, avatar: '👹' },
-  { name: 'General Orc', attrs: { F: 3, H: 2, R: 3, A: 2, PdF: 0 }, hpMax: 15, avatar: '👹' },
-  { name: 'Guerreiro Esqueleto', attrs: { F: 2, H: 1, R: 2, A: 1, PdF: 0 }, hpMax: 8, avatar: '💀' },
-  { name: 'Mago do Caos', attrs: { F: 0, H: 2, R: 2, A: 0, PdF: 3 }, hpMax: 9, avatar: '🧛🏾' },
-  { name: 'Esqueleto', attrs: { F: 2, H: 1, R: 1, A: 1, PdF: 0 }, hpMax: 5, avatar: '💀' },
-  { name: 'Orc Guerreiro', attrs: { F: 3, H: 1, R: 2, A: 1, PdF: 0 }, hpMax: 10, avatar: '👹' },
+  { name: 'Soldado Goblin', attrs: { F: 1, H: 2, R: 1, A: 0, PdF: 1 }, hpMax: 5, avatar: 'n1' },
+  { name: 'Guerreiro Goblin', attrs: { F: 2, H: 2, R: 1, A: 1, PdF: 0 }, hpMax: 7, avatar: 'n1' },
+  { name: 'Goblin Xamã', attrs: { F: 0, H: 2, R: 1, A: 0, PdF: 2 }, hpMax: 6, avatar: 'n7' },
+  { name: 'Soldado Orc', attrs: { F: 2, H: 1, R: 2, A: 1, PdF: 0 }, hpMax: 9, avatar: 'n2' },
+  { name: 'Guerreiro Orc', attrs: { F: 3, H: 1, R: 2, A: 1, PdF: 0 }, hpMax: 11, avatar: 'n2' },
+  { name: 'General Orc', attrs: { F: 3, H: 2, R: 3, A: 2, PdF: 0 }, hpMax: 15, avatar: 'n2' },
+  { name: 'Guerreiro Esqueleto', attrs: { F: 2, H: 1, R: 2, A: 1, PdF: 0 }, hpMax: 8, avatar: 'n3' },
+  { name: 'Mago do Caos', attrs: { F: 0, H: 2, R: 2, A: 0, PdF: 3 }, hpMax: 9, avatar: 'n4' },
+  { name: 'Esqueleto', attrs: { F: 2, H: 1, R: 1, A: 1, PdF: 0 }, hpMax: 5, avatar: 'n3' },
+  { name: 'Orc Guerreiro', attrs: { F: 3, H: 1, R: 2, A: 1, PdF: 0 }, hpMax: 10, avatar: 'n2' },
 ];
 
 const sumA = (a = {}) => ATTR_KEYS.reduce((s, k) => s + (Number(a?.[k]) || 0), 0);
@@ -203,8 +221,8 @@ const nowT = () => new Date().toLocaleTimeString('pt-BR', { hour: '2-digit', min
 
 const INIT_CHARS = [
   normalizeChar({ id: 'c1', name: 'Aldric', cls: 'Guerreiro', avatar: '🧔🏻', color: '#22c55e', isNpc: false, attrs: { F: 2, H: 1, R: 2, A: 1, PdF: 1 }, hp: 10, hpMax: 10 }),
-  normalizeChar({ id: 'npc1', name: 'Esqueleto', cls: 'Guerreiro', avatar: '💀', color: '#ef4444', isNpc: true, attrs: { F: 2, H: 1, R: 1, A: 1, PdF: 0 }, hp: 5, hpMax: 5 }),
-  normalizeChar({ id: 'npc2', name: 'Orc Guerreiro', cls: 'Guerreiro', avatar: '👹', color: '#a855f7', isNpc: true, attrs: { F: 3, H: 1, R: 2, A: 1, PdF: 0 }, hp: 10, hpMax: 10 }),
+  normalizeChar({ id: 'npc1', name: 'Esqueleto', cls: 'Guerreiro', avatar: 'n3', color: '#ef4444', isNpc: true, attrs: { F: 2, H: 1, R: 1, A: 1, PdF: 0 }, hp: 5, hpMax: 5 }),
+  normalizeChar({ id: 'npc2', name: 'Orc Guerreiro', cls: 'Guerreiro', avatar: 'n2', color: '#a855f7', isNpc: true, attrs: { F: 3, H: 1, R: 2, A: 1, PdF: 0 }, hp: 10, hpMax: 10 }),
 ];
 const welcomeMsg = () => normalizeMsg({
   id: uid('m'),
@@ -821,7 +839,7 @@ export default function GrimorioVTT() {
 
     if (key === 'hp') {
       if (prev > 0 && next === 0) pushMsg({ char: updated, kind: 'ko', avatar: '😵', text: pick(KO_MSGS) });
-      else if (prev > -1 && next === -1) pushMsg({ char: updated, kind: 'dead', avatar: '💀', text: pick(DEAD_MSGS) });
+      else if (prev > -1 && next === -1) pushMsg({ char: updated, kind: 'dead', avatar: 'n3', text: pick(DEAD_MSGS) });
       else if (prev <= 0 && next > 0) pushMsg({ char: updated, kind: 'revive', avatar: '✨', text: pick(REVIVE_MSGS) });
     } else if (key === 'pm' && prev > 0 && next === 0) {
       pushMsg({ char: updated, kind: 'zero', avatar: '✨', text: pick(NO_PM_MSGS) });
@@ -1221,7 +1239,7 @@ export default function GrimorioVTT() {
               {gm && gmMode === 'narrate'
                 ? 'Narrando como GM'
                 : active
-                  ? `${active.avatar} ${active.name} • ${active.isNpc ? 'NPC' : `${active.cls} • ${activeRank}`} (${activePts} pts)`
+                  ? `${active.name} • ${active.isNpc ? 'NPC' : `${active.cls} • ${activeRank}`} (${activePts} pts)`
                   : 'Toque em "+ Ficha" para criar seu personagem.'}
             </p>
           </div>
@@ -1341,8 +1359,8 @@ export default function GrimorioVTT() {
 
                 if (isNarrate) {
                   return (
-                    <div key={m.id} className="mx-auto my-1 max-w-[88%] rounded-xl border border-amber-300/35 bg-[#1f2c34]/90 px-3 py-1.5 text-center shadow">
-                      <div className="text-[10px] font-bold text-amber-300">{m.avatar} {m.author}</div>
+                    <div key={m.id} className="narrate-card mx-auto my-1 max-w-[88%] rounded-2xl px-3 py-1.5 text-center">
+                      <div className="text-[10px] font-bold text-amber-300"><Face avatar={m.avatar} size={16} /> {m.author}</div>
                       <p className="break-words text-xs text-amber-100">{m.text}</p>
                       <div className="mt-0.5 text-[10px] text-slate-300">{m.time}</div>
                     </div>
@@ -1357,7 +1375,7 @@ export default function GrimorioVTT() {
                   <div key={m.id} className={`${bubbleClass} max-w-[82%] px-3 py-1.5 text-[#e9edef]`}>
                     {!isMe && (
                       <div className="text-[11px] font-bold" style={{ color: isRoll ? '#7dd3fc' : m.color }}>
-                        {m.avatar} {m.author}
+                        <Face avatar={m.avatar} size={20} ring={m.color} /> {m.author}
                         <span className="font-normal text-[#a9bcc4]"> ({m.hpText}){m.rank ? ` • ${m.rank}` : ''}</span>
                       </div>
                     )}
@@ -1378,7 +1396,7 @@ export default function GrimorioVTT() {
             <div ref={endRef} />
           </main>
 
-          <div className="shrink-0 space-y-2 border-t border-white/10 bg-[#182229] px-2.5 py-2">
+          <div className="shrink-0 space-y-2 border-t border-violet-300/20 bg-[#0d0a1f]/85 px-2.5 py-2 backdrop-blur-md">
             {visibleChars.length > 1 && (
               <div className="flex gap-1.5 overflow-x-auto">
                 {visibleChars.map((c) => (
@@ -1386,9 +1404,9 @@ export default function GrimorioVTT() {
                     key={c.id}
                     type="button"
                     onClick={() => setActiveId(c.id)}
-                    className={`flex shrink-0 items-center gap-1.5 rounded-full px-2.5 py-1 text-[11px] font-semibold ${c.id === active?.id ? 'bg-[#2a3942] ring-1 ring-[#00a884]' : 'bg-[#202c33]'}`}
+                    className={`flex shrink-0 items-center gap-1.5 rounded-full px-2.5 py-1 text-[11px] font-semibold ${c.id === active?.id ? 'btn-arcano ring-1 ring-violet-300' : 'btn-arcano opacity-80'}`}
                   >
-                    <span>{c.avatar}</span>
+                    <Face avatar={c.avatar} size={20} ring={c.color} />
                     <span>{c.name}{c.isNpc ? ' (NPC)' : ''}</span>
                     <span className="text-[#a9bcc4]">{c.hp}/{c.hpMax}</span>
                   </button>
@@ -1398,7 +1416,7 @@ export default function GrimorioVTT() {
 
             {active ? (
               <div className="flex items-center justify-between gap-2 overflow-x-auto rounded-xl border border-amber-300/20 bg-[#111b21] px-2.5 py-1.5 text-[11px]">
-                <span className="shrink-0 font-bold text-amber-300">{active.avatar} {active.name}</span>
+                <span className="flex shrink-0 items-center gap-1.5 font-bold text-amber-300"><Face avatar={active.avatar} size={22} ring={active.color} /> {active.name}</span>
                 <div className="flex shrink-0 items-center gap-2">
                   {statControls(active, 'hp', 'PV', <Heart className="h-3 w-3" />, 'border-rose-500/30 bg-rose-950/40 text-rose-200')}
                   {statControls(active, 'pm', 'PM', <Droplets className="h-3 w-3" />, 'border-sky-500/30 bg-sky-950/40 text-sky-200')}
@@ -1441,16 +1459,16 @@ export default function GrimorioVTT() {
                     if (active.pm <= 0) pushMsg({ char: active, kind: 'zero', avatar: '✨', text: pick(NO_PM_MSGS) });
                     else setShowSpecials(!showSpecials);
                   }}
-                  className="flex shrink-0 items-center gap-1 rounded-lg bg-amber-500 px-3 py-1.5 text-xs font-extrabold text-slate-950"
+                  className="btn-arcano-gold flex shrink-0 items-center gap-1 rounded-full px-3 py-1.5 text-xs font-extrabold"
                 >
                   <Sparkles className="h-3.5 w-3.5" /> Especial
                 </button>
-                {[['ATK F', 'F', '⚔️'], ['PdF', 'PdF', '💥'], ['Def', 'A', '🛡️'], ['Esq', 'H', '👣']].map(([label, key, icon]) => (
-                  <button key={key} type="button" onClick={() => performRoll(active, key, label)} className="shrink-0 rounded-lg bg-[#2a3942] px-2.5 py-1.5 text-xs font-semibold">
+                {[['ATK', 'F', '⚔️'], ['PdF', 'PdF', '💥'], ['Def', 'A', '🛡️'], ['Esq', 'H', '👣']].map(([label, key, icon]) => (
+                  <button key={key} type="button" onClick={() => performRoll(active, key, label)} className="btn-arcano shrink-0 rounded-full px-3 py-1.5 text-xs font-bold">
                     {icon} {label}
                   </button>
                 ))}
-                <button type="button" onClick={rollD6} className="flex shrink-0 items-center gap-1 rounded-lg bg-[#2a3942] px-2.5 py-1.5 text-xs font-semibold">
+                <button type="button" onClick={rollD6} className="btn-arcano flex shrink-0 items-center gap-1 rounded-full px-3 py-1.5 text-xs font-bold">
                   <Dices className="h-3.5 w-3.5" /> 1d6
                 </button>
               </div>
@@ -1464,9 +1482,9 @@ export default function GrimorioVTT() {
                 maxLength={LIMITS.message}
                 onChange={(e) => setText(e.target.value)}
                 placeholder={gm && gmMode === 'narrate' ? 'Narrar como GM...' : 'Mensagem...'}
-                className="min-w-0 flex-1 rounded-full border border-white/10 bg-[#2a3942] px-4 py-2 text-sm text-[#e9edef] outline-none"
+                className="input-arcano min-w-0 flex-1 rounded-full px-4 py-2 text-sm text-[#e9edef] outline-none placeholder:text-violet-200/50"
               />
-              <button type="submit" aria-label="Enviar mensagem" className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-[#00a884] text-[#111b21] shadow" title="Enviar">
+              <button type="submit" aria-label="Enviar mensagem" className="btn-send-arcano flex h-10 w-10 shrink-0 items-center justify-center rounded-full" title="Enviar">
                 <Send className="h-4 w-4" />
               </button>
             </form>
@@ -1486,7 +1504,7 @@ export default function GrimorioVTT() {
                   onClick={() => setActiveId(c.id)}
                   className={`${active && active.id === c.id ? 'd2-btn' : 'd2-slot text-[#c7b899]'} rounded px-2.5 py-1 text-xs font-bold`}
                 >
-                  {c.avatar} {c.name} {c.isNpc ? '(NPC)' : ''}
+                  <Face avatar={c.avatar} size={20} ring={c.color} /> {c.name} {c.isNpc ? '(NPC)' : ''}
                 </button>
               ))}
             </div>
@@ -1495,7 +1513,7 @@ export default function GrimorioVTT() {
               <div className="d2-panel space-y-4 rounded-md p-4 text-[#e6d6b5]">
                 <div className="flex items-center justify-between gap-3 border-b border-[#594626] pb-3">
                   <div className="flex min-w-0 items-center gap-3">
-                    <div className="d2-slot flex h-12 w-12 shrink-0 items-center justify-center rounded text-3xl">{active.avatar}</div>
+                    <Face avatar={active.avatar} size={52} ring={active.color} />
                     <div className="min-w-0">
                       <h2 className="truncate text-lg font-bold text-[#f5d487]">{active.name}</h2>
                       <div className="text-xs text-[#cbb892]">
@@ -1522,9 +1540,10 @@ export default function GrimorioVTT() {
                           key={face}
                           type="button"
                           onClick={() => pickFace(active, face)}
-                          className={`rounded border px-2 py-1 text-lg ${active.avatar === face ? 'border-[#f5d487] bg-[#4b3818]' : 'border-[#4d402c] bg-[#14110e]'}`}
+                          aria-label="Escolher este rosto"
+                          className={`rounded-full p-0.5 ${active.avatar === face ? 'ring-2 ring-[#f5d487]' : 'opacity-80 hover:opacity-100'}`}
                         >
-                          {face}
+                          <Face avatar={face} size={44} />
                         </button>
                       ))}
                     </div>
@@ -1599,7 +1618,7 @@ export default function GrimorioVTT() {
                 </div>
 
                 <div className="flex flex-wrap gap-1.5 border-t border-[#594626] pt-3">
-                  {[['ATK F', 'F', '⚔️ Atacar'], ['PdF', 'PdF', '💥 PdF'], ['Def', 'A', '🛡️ Defesa'], ['Esq', 'H', '👣 Esquiva']].map(([label, key, btnLabel]) => (
+                  {[['ATK', 'F', '⚔️ Atacar'], ['PdF', 'PdF', '💥 PdF'], ['Def', 'A', '🛡️ Defesa'], ['Esq', 'H', '👣 Esquiva']].map(([label, key, btnLabel]) => (
                     <button key={key} type="button" onClick={() => performRoll(active, key, label, true)} className="d2-btn rounded px-3 py-1.5 text-xs font-bold">
                       {btnLabel}
                     </button>
@@ -1754,9 +1773,9 @@ export default function GrimorioVTT() {
                     onClick={() => setForm({ ...form, avatar: face })}
                     aria-label={`Avatar ${face}`}
                     aria-pressed={form.avatar === face}
-                    className={`rounded border px-2 py-1 text-lg ${form.avatar === face ? 'border-[#f5d487] bg-[#4b3818]' : 'border-[#4d402c] bg-[#14110e]'}`}
+                    className={`rounded-full p-0.5 ${form.avatar === face ? 'ring-2 ring-[#f5d487]' : 'opacity-80 hover:opacity-100'}`}
                   >
-                    {face}
+                    <Face avatar={face} size={44} />
                   </button>
                 ))}
               </div>
