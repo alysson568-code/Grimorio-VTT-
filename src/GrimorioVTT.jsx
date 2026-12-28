@@ -54,6 +54,7 @@ import {
 } from './lib/model.js';
 import { SCENE_IMAGES } from './lib/sceneImages.js';
 import { FACE_IMAGES, LEGACY_FACE } from './lib/faceImages.js';
+import { ITEM_IMAGES } from './lib/itemImages.js';
 
 // Rosto do personagem: retrato redondo com aro; emojis de sistema
 // (📜 ✨ 😵) e legados sem retrato aparecem como emoji mesmo.
@@ -200,7 +201,7 @@ const ARMOR_BROKEN_MSGS = [
 // Cenários com arte de fundo (src/lib/sceneImages.js) escurecida por um
 // véu para o chat continuar legível por cima.
 const sceneBg = (img, tint) =>
-  `linear-gradient(rgba(5,8,12,0.72), rgba(5,8,12,0.82)), radial-gradient(circle at 50% 12%, ${tint}, transparent 60%), url("${img}") center / cover no-repeat, #0b141a`;
+  `linear-gradient(rgba(10,6,26,0.38), rgba(10,6,26,0.68)), radial-gradient(circle at 50% 12%, ${tint}, transparent 60%), url("${img}") center / cover no-repeat, #0b141a`;
 const SCENES = [
   { id: 'castle', name: 'Castelo', icon: '🏰', bg: sceneBg(SCENE_IMAGES.castle, 'rgba(129,140,248,0.20)') },
   { id: 'forest', name: 'Floresta', icon: '🌲', bg: sceneBg(SCENE_IMAGES.forest, 'rgba(34,197,94,0.18)') },
@@ -1287,7 +1288,7 @@ export default function GrimorioVTT() {
 
   return (
     <div className="fixed inset-0 flex h-[100dvh] w-full flex-col overflow-hidden bg-[#0b141a] text-[#e9edef]">
-      <header className="shrink-0 border-b border-amber-300/20 bg-[#202c33] px-3 py-2">
+      <header className="glass-header shrink-0 px-3 py-2">
         <div className="flex items-center justify-between gap-2">
           <div className="min-w-0">
             <div className="flex items-center gap-1.5">
@@ -1338,14 +1339,14 @@ export default function GrimorioVTT() {
           <button
             type="button"
             onClick={() => setView('chat')}
-            className={`flex flex-1 items-center justify-center gap-1 py-2 text-xs font-bold ${view === 'chat' ? 'border-b-2 border-[#00a884] bg-[#111b21] text-[#00a884]' : 'text-slate-300'}`}
+            className={`flex flex-1 items-center justify-center gap-1 py-2 text-xs font-bold ${view === 'chat' ? 'border-b-2 border-violet-400 bg-violet-500/10 text-violet-200' : 'text-slate-300'}`}
           >
             <MessageCircle className="h-3.5 w-3.5" /> Chat da Sala
           </button>
           <button
             type="button"
             onClick={() => setView('sheet')}
-            className={`font-diablo flex flex-1 items-center justify-center gap-1 py-2 text-xs font-bold ${view === 'sheet' ? 'border-b-2 border-amber-400 bg-[#15110d] text-amber-300' : 'text-slate-300'}`}
+            className={`font-diablo flex flex-1 items-center justify-center gap-1 py-2 text-xs font-bold ${view === 'sheet' ? 'border-b-2 border-amber-400 bg-amber-500/10 text-amber-200' : 'text-slate-300'}`}
           >
             <ScrollText className="h-3.5 w-3.5" /> Ficha {active ? `(${active.name})` : ''}
           </button>
@@ -1441,15 +1442,37 @@ export default function GrimorioVTT() {
                   );
                 }
 
-                const bubbleClass = isRoll
-                  ? isMe ? 'wa-bubble-roll-me self-end' : 'wa-bubble-roll-other self-start'
-                  : isMe ? 'wa-bubble-me self-end' : 'wa-bubble-other self-start';
+                if (isRoll || m.kind === 'crit') {
+                  const pts = (m.text.match(/(\d+) PONTOS/) || [])[1] || '0';
+                  return (
+                    <div key={m.id} className={`roll-card flex max-w-[88%] items-center gap-3 px-3 py-2.5 text-[#e9edef] ${isMe ? 'self-end' : 'self-start'}`}>
+                      <div className={`crystal-die flex h-14 w-12 shrink-0 items-center justify-center text-xl font-extrabold ${m.kind === 'crit' ? 'crystal-die-crit' : ''}`}>
+                        {pts}
+                      </div>
+                      <div className="min-w-0">
+                        <div className="flex items-center gap-1.5 text-[11px] font-bold text-violet-200">
+                          <Face avatar={m.avatar} size={18} ring={m.color} /> {m.author} rolou
+                          <span className="font-normal text-[#a9bcc4]">({m.hpText})</span>
+                        </div>
+                        <p className="break-words text-[13px] font-semibold leading-snug">{m.text}</p>
+                        {m.kind === 'crit' && (
+                          <div className="mt-1 rounded bg-red-600/90 px-1.5 py-0.5 text-center text-[10px] font-extrabold text-white">❌ ERRO CRÍTICO</div>
+                        )}
+                        <div className="mt-0.5 text-right text-[10px] text-slate-300/70">{m.time} {isMe ? '✓✓' : ''}</div>
+                      </div>
+                    </div>
+                  );
+                }
+
+                const bubbleClass = isMe ? 'wa-bubble-me' : 'wa-bubble-other';
 
                 return (
-                  <div key={m.id} className={`${bubbleClass} max-w-[82%] px-3 py-1.5 text-[#e9edef]`}>
+                  <div key={m.id} className={`flex max-w-[88%] items-end gap-1.5 ${isMe ? 'flex-row-reverse self-end' : 'self-start'}`}>
+                    <span className="shrink-0 pb-0.5"><Face avatar={m.avatar} size={30} ring={m.color} /></span>
+                    <div className={`${bubbleClass} min-w-0 px-3 py-1.5 text-[#e9edef]`}>
                     {!isMe && (
-                      <div className="text-[11px] font-bold" style={{ color: isRoll ? '#7dd3fc' : m.color }}>
-                        <Face avatar={m.avatar} size={20} ring={m.color} /> {m.author}
+                      <div className="text-[11px] font-bold" style={{ color: m.color }}>
+                        {m.author}
                         <span className="font-normal text-[#a9bcc4]"> ({m.hpText}){m.rank ? ` • ${m.rank}` : ''}</span>
                       </div>
                     )}
@@ -1463,6 +1486,7 @@ export default function GrimorioVTT() {
                       <div className="mt-1 rounded bg-amber-500 px-1.5 py-0.5 text-center text-[10px] font-extrabold text-slate-950">⚠️ ALERTA</div>
                     )}
                     <div className="mt-0.5 text-right text-[10px] text-slate-300/70">{m.time} {isMe ? '✓✓' : ''}</div>
+                    </div>
                   </div>
                 );
               })}
@@ -1549,7 +1573,8 @@ export default function GrimorioVTT() {
                     className={`btn-arcano-gold shrink-0 rounded-full px-3 py-1.5 text-xs font-extrabold ${active.weaponDur <= 0 ? 'opacity-50' : ''}`}
                     title="Atacar com a arma equipada (gasta durabilidade)"
                   >
-                    {weaponOf(active).icon} {weaponOf(active).name} {active.weaponDur}/{weaponOf(active).dur}
+                    <img src={ITEM_IMAGES[weaponOf(active).id]} alt="" className="mr-1 inline h-5 w-5 rounded object-cover align-[-4px]" />
+                    {weaponOf(active).name} {active.weaponDur}/{weaponOf(active).dur}
                   </button>
                 )}
                 {[['ATK', 'F', '⚔️'], ['PdF', 'PdF', '💥'], ['Def', 'A', '🛡️'], ['Esq', 'H', '👣']].map(([label, key, icon]) => (
@@ -1564,13 +1589,16 @@ export default function GrimorioVTT() {
             )}
 
             <form onSubmit={sendChat} className="flex items-center gap-2">
+              <button type="button" onClick={rollD6} aria-label="Rolar 1d6" title="Rolar 1d6" className="btn-arcano flex h-10 w-10 shrink-0 items-center justify-center rounded-full text-base">
+                🎲
+              </button>
               <label htmlFor="chat-input" className="sr-only">Mensagem</label>
               <input
                 id="chat-input"
                 value={text}
                 maxLength={LIMITS.message}
                 onChange={(e) => setText(e.target.value)}
-                placeholder={gm && gmMode === 'narrate' ? 'Narrar como GM...' : 'Mensagem...'}
+                placeholder={gm && gmMode === 'narrate' ? 'Narrar como GM...' : 'Digite sua ação...'}
                 className="input-arcano min-w-0 flex-1 rounded-full px-4 py-2 text-sm text-[#e9edef] outline-none placeholder:text-violet-200/50"
               />
               <button type="submit" aria-label="Enviar mensagem" className="btn-send-arcano flex h-10 w-10 shrink-0 items-center justify-center rounded-full" title="Enviar">
@@ -1706,7 +1734,11 @@ export default function GrimorioVTT() {
                           className={`btn-arcano rounded-xl px-1 py-2 text-center ${broken ? 'opacity-60' : ''}`}
                           title={`${slot.name}: tocar para trocar`}
                         >
-                          <div className="text-xl leading-none">{item ? item.icon : slot.icon}</div>
+                          <img
+                            src={ITEM_IMAGES[item ? item.id : EQUIPMENT.find((i) => i.slot === slot.id)?.id]}
+                            alt=""
+                            className={`mx-auto h-11 w-11 rounded-lg object-cover ${item ? '' : 'opacity-30 grayscale'}`}
+                          />
                           <div className="mt-1 truncate text-[9px] font-bold text-violet-100">
                             {item ? item.name : slot.name}
                           </div>
@@ -1799,7 +1831,7 @@ export default function GrimorioVTT() {
                   onClick={() => equipItem(active, equipSlot, item.id)}
                   className={`btn-arcano flex w-full items-center gap-2.5 rounded-xl px-3 py-2 text-left disabled:opacity-40 ${equipped ? 'ring-2 ring-amber-300' : ''}`}
                 >
-                  <span className="text-2xl">{item.icon}</span>
+                  <img src={ITEM_IMAGES[item.id]} alt="" className="h-11 w-11 shrink-0 rounded-lg object-cover" />
                   <span className="min-w-0 flex-1">
                     <span className="block truncate text-xs font-bold text-violet-50">{item.name}{equipped ? ' ✓' : ''}</span>
                     <span className="block text-[10px] text-violet-200/80">{bonusText}</span>
