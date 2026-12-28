@@ -33,6 +33,7 @@ import {
   isPredictableRoomCode,
   mergeCharacters,
   mergeMessages,
+  normalizeAttrs,
   normalizeChar,
   normalizeMsg,
   normalizeRoomCode,
