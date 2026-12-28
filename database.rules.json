@@ -87,6 +87,38 @@
                         },
                         "pmMax": {
                             ".validate": "newData.isNumber() && newData.val() % 1 === 0 && newData.val() >= 0 && newData.val() <= 999"
+                        },
+                        "equipment": {
+                            "$other": {
+                                ".validate": false
+                            },
+                            "arma": {
+                                ".validate": "newData.isString() && (newData.val() === 'adaga' || newData.val() === 'espada-curta' || newData.val() === 'maca' || newData.val() === 'arco-curto' || newData.val() === 'cajado' || newData.val() === 'espada-longa' || newData.val() === 'machado' || newData.val() === 'arco-longo' || newData.val() === 'varinha')"
+                            },
+                            "escudo": {
+                                ".validate": "newData.isString() && (newData.val() === 'escudo-madeira' || newData.val() === 'escudo-torre')"
+                            },
+                            "armadura": {
+                                ".validate": "newData.isString() && (newData.val() === 'armadura-couro' || newData.val() === 'cota-malha' || newData.val() === 'armadura-placas')"
+                            },
+                            "elmo": {
+                                ".validate": "newData.isString() && (newData.val() === 'elmo-ferro' || newData.val() === 'capuz' || newData.val() === 'coroa-arcana')"
+                            },
+                            "amuleto": {
+                                ".validate": "newData.isString() && (newData.val() === 'amuleto-vida' || newData.val() === 'amuleto-mana')"
+                            },
+                            "anel": {
+                                ".validate": "newData.isString() && (newData.val() === 'anel-forca' || newData.val() === 'anel-poder')"
+                            },
+                            "botas": {
+                                ".validate": "newData.isString() && (newData.val() === 'botas-couro' || newData.val() === 'botas-vento')"
+                            },
+                            "luvas": {
+                                ".validate": "newData.isString() && (newData.val() === 'luvas-couro')"
+                            }
+                        },
+                        "weaponDur": {
+                            ".validate": "newData.isNumber() && newData.val() % 1 === 0 && newData.val() >= 0 && newData.val() <= 99"
                         }
                     }
                 },
