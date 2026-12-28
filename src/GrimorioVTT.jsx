@@ -1600,6 +1600,20 @@ export default function GrimorioVTT() {
             )}
             <div className="flex flex-col gap-1.5">
               {msgs.map((m, mi) => {
+                const imgMatch = /^\[IMG:([a-z0-9_-]+)\]\s*/i.exec(m.text || '');
+                if (imgMatch) {
+                  const imgId = imgMatch[1].toLowerCase();
+                  const imgSrc = imgId === 'narrador' ? NARRATOR_IMAGE : (FACE_IMAGES[imgId] || SCENE_IMAGES[imgId] || ITEM_IMAGES[imgId]);
+                  if (imgSrc) {
+                    const caption = (m.text || '').replace(imgMatch[0], '').trim();
+                    return (
+                      <div key={m.id} className="narrate-card mx-auto my-1 w-fit max-w-[88%] rounded-2xl p-2 text-center">
+                        <img src={imgSrc} alt={caption || 'Imagem da cena'} className="mx-auto aspect-square w-56 max-w-full rounded-xl object-cover object-center shadow-[0_0_18px_rgba(139,92,246,0.45)]" />
+                        {caption && <p className="mt-1.5 break-words px-1 text-xs font-bold text-amber-100">{caption}</p>}
+                      </div>
+                    );
+                  }
+                }
                 const tempMatch = /^\[TEMP:(\d+)\]\s*/.exec(m.text || '');
                 if (tempMatch) {
                   const ttl = Math.min(600, Math.max(5, parseInt(tempMatch[1], 10) || 60)) * 1000;
