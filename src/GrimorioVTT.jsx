@@ -55,6 +55,7 @@ import {
 import { SCENE_IMAGES } from './lib/sceneImages.js';
 import { FACE_IMAGES, LEGACY_FACE } from './lib/faceImages.js';
 import { ITEM_IMAGES } from './lib/itemImages.js';
+import { DICE_IMAGE } from './lib/diceImage.js';
 
 // Rosto do personagem: retrato redondo com aro; emojis de sistema
 // (📜 ✨ 😵) e legados sem retrato aparecem como emoji mesmo.
@@ -881,23 +882,23 @@ export default function GrimorioVTT() {
     // como o PM no especial e o PA na defesa.
     const weapon = weaponOf(char);
     const usesWeapon = weapon && ((key === 'F' && weapon.bonus.F) || (key === 'PdF' && weapon.bonus.PdF));
-    let durNote = '';
+    let weaponBroke = false;
     if (usesWeapon && char.weaponDur > 0) {
       const wear = r === 1 ? 2 : 1;
       const nextDur = Math.max(0, char.weaponDur - wear);
       current = { ...current, weaponDur: nextDur };
       writeWeaponDur(char, nextDur);
-      durNote = nextDur === 0 ? ` — 💥 ${weapon.name} QUEBROU!` : ` (${weapon.icon} ${nextDur}/${weapon.dur})`;
-    } else if (usesWeapon && char.weaponDur <= 0) {
-      durNote = ` — ${weapon.icon} ${weapon.name} quebrada (sem bônus)`;
+      weaponBroke = nextDur === 0;
     }
-    const detail = eqBonus ? ` (${key}${attrBonus} ${eqBonus > 0 ? '+' : '−'} equip. ${Math.abs(eqBonus)})` : '';
     if (bonus <= 0) {
-      pushMsg({ char: current, kind: 'zero', text: `${label}: ${phrase} — 0 PONTOS${durNote}` });
+      pushMsg({ char: current, kind: 'zero', text: `${label}: ${phrase} — 0 PONTOS` });
     } else if (r === 1) {
-      pushMsg({ char: current, kind: 'crit', text: `${label}: ${phrase} — 0 PONTOS${durNote}` });
+      pushMsg({ char: current, kind: 'crit', text: `${label}: ${phrase} — 0 PONTOS` });
     } else {
-      pushMsg({ char: current, kind: 'roll', text: `${label}: ${phrase} — ${r + bonus} PONTOS${detail}${durNote}` });
+      pushMsg({ char: current, kind: 'roll', text: `${label}: ${phrase} — ${r + bonus} PONTOS` });
+    }
+    if (weaponBroke) {
+      pushMsg({ char: current, kind: 'armor', avatar: '💥', text: `${weapon.name} QUEBROU! Repare na ficha.` });
     }
     if (goChat) setView('chat');
   };
@@ -1446,8 +1447,16 @@ export default function GrimorioVTT() {
                   const pts = (m.text.match(/(\d+) PONTOS/) || [])[1] || '0';
                   return (
                     <div key={m.id} className={`roll-card flex max-w-[88%] items-center gap-3 px-3 py-2.5 text-[#e9edef] ${isMe ? 'self-end' : 'self-start'}`}>
-                      <div className={`crystal-die flex h-14 w-12 shrink-0 items-center justify-center text-xl font-extrabold ${m.kind === 'crit' ? 'crystal-die-crit' : ''}`}>
-                        {pts}
+                      <div className="relative h-16 w-16 shrink-0">
+                        <img
+                          src={DICE_IMAGE}
+                          alt=""
+                          className="h-16 w-16 rounded-xl object-cover shadow-[0_0_14px_rgba(139,92,246,0.65)]"
+                          style={m.kind === 'crit' ? { filter: 'hue-rotate(115deg) saturate(1.4)' } : undefined}
+                        />
+                        <span className="absolute inset-0 flex items-center justify-center pb-1 text-2xl font-extrabold text-white [text-shadow:0_0_8px_rgba(76,29,149,0.95),0_2px_4px_rgba(0,0,0,0.8)]">
+                          {pts}
+                        </span>
                       </div>
                       <div className="min-w-0">
                         <div className="flex items-center gap-1.5 text-[11px] font-bold text-violet-200">
