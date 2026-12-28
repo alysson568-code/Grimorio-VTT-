@@ -55,6 +55,7 @@ import {
 } from './lib/model.js';
 import { SCENE_IMAGES } from './lib/sceneImages.js';
 import { FACE_IMAGES, LEGACY_FACE } from './lib/faceImages.js';
+import { sfx, soundEnabled, setSoundEnabled } from './lib/sound.js';
 import { ITEM_IMAGES } from './lib/itemImages.js';
 import { DICE_IMAGE } from './lib/diceImage.js';
 import { NARRATOR_IMAGE } from './lib/narratorImage.js';
@@ -77,8 +78,10 @@ function StatusBadge({ char, always = false }) {
 // Rosto do personagem: retrato redondo com aro; emojis de sistema
 // (📜 ✨ 😵) e legados sem retrato aparecem como emoji mesmo.
 const NPC_FACE_BY_NAME = [
-  [/goblin/i, 'n1'], [/orc/i, 'n2'], [/esqueleto/i, 'n3'], [/vampiro/i, 'n4'],
-  [/zumbi/i, 'n5'], [/xam[ãa]/i, 'n7'], [/dem[ôo]nio/i, 'n8'],
+  [/xam[ãa]/i, 'n7'], [/goblin/i, 'n1'], [/orc/i, 'n2'], [/esqueleto/i, 'n3'],
+  [/vampiro/i, 'n4'], [/zumbi/i, 'n5'], [/dem[ôo]nio/i, 'n8'], [/lobo/i, 'n9'],
+  [/drag[ãa]o/i, 'n10'], [/cavaleiro negro/i, 'n11'], [/bruxa/i, 'n12'],
+  [/aranha/i, 'n13'], [/troll/i, 'n14'], [/fantasma/i, 'n15'], [/minotauro/i, 'n16'],
 ];
 function Face({ avatar, size = 20, ring, name }) {
   const byName = name && NPC_FACE_BY_NAME.find(([re]) => re.test(name))?.[1];
@@ -296,6 +299,14 @@ const NPCS = [
   { name: 'Mago do Caos', attrs: { F: 0, H: 2, R: 2, A: 0, PdF: 3 }, hpMax: 9, avatar: 'n4' },
   { name: 'Esqueleto', attrs: { F: 2, H: 1, R: 1, A: 1, PdF: 0 }, hpMax: 5, avatar: 'n3' },
   { name: 'Orc Guerreiro', attrs: { F: 3, H: 1, R: 2, A: 1, PdF: 0 }, hpMax: 10, avatar: 'n2' },
+  { name: 'Lobo Selvagem', attrs: { F: 2, H: 3, R: 1, A: 0, PdF: 0 }, hpMax: 6, avatar: 'n9' },
+  { name: 'Dragão Jovem', attrs: { F: 4, H: 2, R: 4, A: 3, PdF: 3 }, hpMax: 25, avatar: 'n10' },
+  { name: 'Cavaleiro Negro', attrs: { F: 4, H: 1, R: 3, A: 3, PdF: 0 }, hpMax: 18, avatar: 'n11' },
+  { name: 'Bruxa da Floresta', attrs: { F: 0, H: 2, R: 2, A: 0, PdF: 4 }, hpMax: 10, avatar: 'n12' },
+  { name: 'Aranha Gigante', attrs: { F: 2, H: 3, R: 2, A: 1, PdF: 0 }, hpMax: 9, avatar: 'n13' },
+  { name: 'Troll da Caverna', attrs: { F: 4, H: 0, R: 4, A: 2, PdF: 0 }, hpMax: 20, avatar: 'n14' },
+  { name: 'Fantasma', attrs: { F: 1, H: 3, R: 1, A: 0, PdF: 2 }, hpMax: 7, avatar: 'n15' },
+  { name: 'Minotauro', attrs: { F: 4, H: 1, R: 3, A: 2, PdF: 0 }, hpMax: 16, avatar: 'n16' },
 ];
 
 const sumA = (a = {}) => ATTR_KEYS.reduce((s, k) => s + (Number(a?.[k]) || 0), 0);
@@ -400,6 +411,7 @@ export default function GrimorioVTT() {
   const [gmError, setGmError] = useState('');
   const [chars, setChars] = useState([]);
   const [msgs, setMsgs] = useState([]);
+  const [soundOn, setSoundOn] = useState(soundEnabled());
   const [sceneId, setSceneId] = useState('castle');
   const [sceneBanner, setSceneBanner] = useState('');
   const [activeId, setActiveId] = useState('');
@@ -958,6 +970,7 @@ export default function GrimorioVTT() {
     const eqBonus0 = equipmentBonus(char)[key] || 0;
     if (attrBonus0 + eqBonus0 <= 0) {
       // Atributo zerado (sem bônus de equipamento): não rola, só alerta.
+      sfx.alert();
       pushMsg({ char, kind: 'zero', text: `⚠️ ${pick(ZERO_ATTR_MSGS[key] || ZERO_ATTR_MSGS.F)}` });
       if (goChat) setView('chat');
       return;
@@ -992,6 +1005,7 @@ export default function GrimorioVTT() {
       weaponBroke = nextDur === 0;
     }
     if (r === 1) {
+      sfx.crit();
       // Erro crítico: malefício de acordo com a ação, aplicado na ficha.
       const malus = pick(CRIT_MALUS[key] || CRIT_MALUS.F);
       if (key === 'A') {
@@ -1005,6 +1019,7 @@ export default function GrimorioVTT() {
       }
       pushMsg({ char: current, kind: 'crit', text: `${label}: ${phrase} — 0 PONTOS. 💀 Malefício: ${malus}` });
     } else {
+      ({ F: sfx.sword, PdF: sfx.bow, A: sfx.shield, H: sfx.dodge }[key] || sfx.dice)();
       pushMsg({ char: current, kind: 'roll', text: `${label}: ${phrase} — ${r + bonus} PONTOS` });
     }
     if (weaponBroke) {
@@ -1016,6 +1031,7 @@ export default function GrimorioVTT() {
   const rollD6 = () => {
     if (!active) return;
     const r = d6();
+    if (r === 1) sfx.crit(); else sfx.dice();
     pushMsg({
       char: active,
       kind: r === 1 ? 'crit' : 'roll',
@@ -1028,6 +1044,7 @@ export default function GrimorioVTT() {
   const castSpell = (char, spell, goChat = false) => {
     if (!char) return;
     if (char.pm < spell.cost) {
+      sfx.alert();
       pushMsg({ char, kind: 'zero', avatar: '✨', text: pick(NO_PM_MSGS) });
       if (goChat) setView('chat');
       return;
@@ -1035,6 +1052,7 @@ export default function GrimorioVTT() {
     let updated = { ...char, pm: char.pm - spell.cost };
     writeStatDelta(char, 'pm', -spell.cost, updated.pm);
     const roll = d6();
+    if (roll === 1) sfx.crit(); else sfx.magic();
     if (roll === 1) {
       const malus = pick(CRIT_MALUS.SPELL);
       if (updated.hp > -1) {
@@ -1060,6 +1078,21 @@ export default function GrimorioVTT() {
     setShowSpecials(false);
     if (goChat) setView('chat');
   };
+
+  // Som das mensagens que chegam dos outros jogadores (a primeira carga
+  // do histórico não toca nada).
+  const lastMsgIdRef = useRef(null);
+  useEffect(() => {
+    if (!msgs.length) return;
+    const last = msgs[msgs.length - 1];
+    if (lastMsgIdRef.current === null) { lastMsgIdRef.current = last.id; return; }
+    if (last.id === lastMsgIdRef.current) return;
+    lastMsgIdRef.current = last.id;
+    const mine = (authUid && last.authorUid === authUid)
+      || (last.ownerId && (last.ownerId === playerId || last.ownerId === authUid));
+    if (mine) return;
+    ({ crit: sfx.crit, dead: sfx.death, spell: sfx.magic, roll: sfx.dice, zero: sfx.alert, chat: sfx.pop }[last.kind] || (() => {}))();
+  }, [msgs, authUid, playerId]);
 
   const clearMessages = () => {
     if (!gm) return;
@@ -1455,6 +1488,15 @@ export default function GrimorioVTT() {
               className={`rounded-lg px-2 py-1 text-[11px] font-bold ${gm ? 'bg-amber-500 text-slate-950' : 'border border-amber-300/30 bg-[#2a3942] text-amber-300'}`}
             >
               <Crown className="inline h-3.5 w-3.5" /> {gm ? 'GM' : 'Jog.'}
+            </button>
+            <button
+              type="button"
+              onClick={() => setSoundOn(setSoundEnabled(!soundOn))}
+              className="rounded-lg bg-[#2a3942] p-1.5 text-[11px]"
+              title={soundOn ? 'Desligar sons' : 'Ligar sons'}
+              aria-label={soundOn ? 'Desligar sons' : 'Ligar sons'}
+            >
+              {soundOn ? '🔊' : '🔇'}
             </button>
             <button type="button" onClick={shareWa} className="rounded-lg bg-[#2a3942] p-1.5" title="Compartilhar no WhatsApp" aria-label="Compartilhar sala no WhatsApp">
               <Share2 className="h-3.5 w-3.5" />

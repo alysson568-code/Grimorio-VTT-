@@ -18,8 +18,8 @@ export const CLASSES = ['Guerreiro', 'Ladino', 'Feiticeiro', 'Cavaleiro', 'Mago'
 export const SCENE_IDS = ['castle', 'forest', 'cave', 'village', 'cemetery'];
 // Rostos são retratos (src/lib/faceImages.js): heróis p1..p12, monstros
 // n1..n8. Os emojis antigos seguem aceitos para fichas/mensagens legadas.
-export const PLAYER_AVATARS = ['p1', 'p2', 'p3', 'p4', 'p5', 'p6', 'p7', 'p8', 'p9', 'p10', 'p11', 'p12'];
-export const NPC_AVATARS = ['n1', 'n2', 'n3', 'n4', 'n5', 'n6', 'n7', 'n8'];
+export const PLAYER_AVATARS = ['p1', 'p2', 'p3', 'p4', 'p5', 'p6', 'p7', 'p8', 'p9', 'p10', 'p11', 'p12', 'p13', 'p14', 'p15', 'p16', 'p17', 'p18', 'p19', 'p20'];
+export const NPC_AVATARS = ['n1', 'n2', 'n3', 'n4', 'n5', 'n6', 'n7', 'n8', 'n9', 'n10', 'n11', 'n12', 'n13', 'n14', 'n15', 'n16'];
 export const LEGACY_AVATARS = ['🧔🏻', '🧔🏼‍♀️', '🧑🏻', '🧑🏿', '👩🏻', '🧔🏻‍♀️', '👩🏿', '👩🏼', '💀', '👹', '🧟‍♀️', '🥷🏼', '🧛🏾', '🧙'];
 export const ALLOWED_AVATARS = [...PLAYER_AVATARS, ...NPC_AVATARS, ...LEGACY_AVATARS, '📜', '👋', '😵', '✨', '🛡️'];
 export const COLORS = ['#22c55e', '#38bdf8', '#ec4899', '#14b8a6', '#f97316', '#6366f1', '#f59e0b', '#a855f7'];
