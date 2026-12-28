@@ -202,6 +202,57 @@ const DEAD_MSGS = [
   'Sucumbiu aos ferimentos fatais.',
 ];
 const REVIVE_MSGS = ['Abriu os olhos com um suspiro e levantou-se!'];
+// Atributo zerado: a ação nem sai do lugar, com frase aleatória de alerta.
+const ZERO_ATTR_MSGS = {
+  F: [
+    'Você tenta atacar, mas não tem força nem pra levantar a arma!',
+    'O golpe sai tão fraco que o inimigo nem percebe...',
+    'Sem Força, o ataque morre no ar!',
+  ],
+  PdF: [
+    'Você não tem nada pra jogar...',
+    'Procura uma pedra no bolso e não acha nada!',
+    'Sem PdF, o ataque à distância não sai do lugar!',
+    'Você mira, mira... mas não tem com o que atirar!',
+  ],
+  A: [
+    'Você tenta se defender, mas não tem defesa nenhuma!',
+    'Sem Armadura, o corpo fica totalmente exposto!',
+  ],
+  H: [
+    'Você tenta esquivar, mas os pés não obedecem!',
+    'Sem Habilidade, a esquiva vira um tropeço!',
+  ],
+};
+// Todo erro crítico gera um malefício de acordo com a ação.
+const CRIT_MALUS = {
+  F: [
+    'A arma escapa da mão e corta a própria perna! −1 PV',
+    'O golpe volta contra você e abre um corte! −1 PV',
+    'Você gira demais e bate a arma no próprio escudo! −1 PV',
+  ],
+  PdF: [
+    'O projétil ricocheteia e volta em você! −1 PV',
+    'A mira falha feio e o disparo explode perto demais! −1 PV',
+    'A corda estala no rosto e abre um corte! −1 PV',
+  ],
+  A: [
+    'A defesa abre na hora errada e o impacto racha a armadura! −1 PA',
+    'O escudo trinca com a pancada mal aparada! −1 PA',
+  ],
+  H: [
+    'Você tropeça e cai de cara no chão! −1 PV',
+    'A esquiva vira cambalhota descontrolada! −1 PV',
+  ],
+  SPELL: [
+    'A magia explode nas próprias mãos! −1 PV',
+    'O feitiço volta como uma onda de energia! −1 PV',
+  ],
+  D6: [
+    'O dado cai da mesa e some na escuridão...',
+    'O dado rola para longe, como se fugisse do destino!',
+  ],
+};
 const ARMOR_BROKEN_MSGS = [
   'As placas estilhaçam e a armadura se parte ao meio!',
   'Um impacto seco racha o aço — a armadura quebrou!',
@@ -878,6 +929,14 @@ export default function GrimorioVTT() {
   const performRoll = (char, key, label, goChat = false) => {
     if (!char) return;
     let current = char;
+    const attrBonus0 = Number(char.attrs?.[key] || 0);
+    const eqBonus0 = equipmentBonus(char)[key] || 0;
+    if (attrBonus0 + eqBonus0 <= 0) {
+      // Atributo zerado (sem bônus de equipamento): não rola, só alerta.
+      pushMsg({ char, kind: 'zero', text: `⚠️ ${pick(ZERO_ATTR_MSGS[key] || ZERO_ATTR_MSGS.F)}` });
+      if (goChat) setView('chat');
+      return;
+    }
     if (key === 'A') {
       if (char.pa <= 0) {
         pushMsg({ char, kind: 'armor', avatar: '🛡️', text: `Armadura quebrada! ${pick(ARMOR_BROKEN_MSGS)}` });
@@ -907,10 +966,19 @@ export default function GrimorioVTT() {
       writeWeaponDur(char, nextDur);
       weaponBroke = nextDur === 0;
     }
-    if (bonus <= 0) {
-      pushMsg({ char: current, kind: 'zero', text: `${label}: ${phrase} — 0 PONTOS` });
-    } else if (r === 1) {
-      pushMsg({ char: current, kind: 'crit', text: `${label}: ${phrase} — 0 PONTOS` });
+    if (r === 1) {
+      // Erro crítico: malefício de acordo com a ação, aplicado na ficha.
+      const malus = pick(CRIT_MALUS[key] || CRIT_MALUS.F);
+      if (key === 'A') {
+        if (current.pa > 0) {
+          current = { ...current, pa: current.pa - 1 };
+          writeStatDelta(char, 'pa', -1, current.pa);
+        }
+      } else if (current.hp > -1) {
+        current = { ...current, hp: current.hp - 1 };
+        writeStatDelta(char, 'hp', -1, current.hp);
+      }
+      pushMsg({ char: current, kind: 'crit', text: `${label}: ${phrase} — 0 PONTOS. 💀 Malefício: ${malus}` });
     } else {
       pushMsg({ char: current, kind: 'roll', text: `${label}: ${phrase} — ${r + bonus} PONTOS` });
     }
@@ -926,7 +994,9 @@ export default function GrimorioVTT() {
     pushMsg({
       char: active,
       kind: r === 1 ? 'crit' : 'roll',
-      text: `🎲 1d6: ${pick(ACTION_PHRASES.D6)} — ${r} PONTOS`,
+      text: r === 1
+        ? `🎲 1d6: ${pick(ACTION_PHRASES.D6)} — 1 PONTO. 💀 Malefício: ${pick(CRIT_MALUS.D6)}`
+        : `🎲 1d6: ${pick(ACTION_PHRASES.D6)} — ${r} PONTOS`,
     });
   };
 
@@ -937,14 +1007,28 @@ export default function GrimorioVTT() {
       if (goChat) setView('chat');
       return;
     }
-    const updated = { ...char, pm: char.pm - spell.cost };
+    let updated = { ...char, pm: char.pm - spell.cost };
     writeStatDelta(char, 'pm', -spell.cost, updated.pm);
-    const dmg = d6() + (char.attrs.PdF || char.attrs.F || 1) + (equipmentBonus(char).PdF || 0) + spell.cost;
-    pushMsg({
-      char: updated,
-      kind: 'spell',
-      text: `✨ ${spell.name}: ${pick(ACTION_PHRASES.SPELL)} (${spell.effect}) — ${dmg} PONTOS`,
-    });
+    const roll = d6();
+    if (roll === 1) {
+      const malus = pick(CRIT_MALUS.SPELL);
+      if (updated.hp > -1) {
+        updated = { ...updated, hp: updated.hp - 1 };
+        writeStatDelta(char, 'hp', -1, updated.hp);
+      }
+      pushMsg({
+        char: updated,
+        kind: 'crit',
+        text: `✨ ${spell.name}: ${pick(ACTION_PHRASES.SPELL)} — 0 PONTOS. 💀 Malefício: ${malus}`,
+      });
+    } else {
+      const dmg = roll + (char.attrs.PdF || char.attrs.F || 1) + (equipmentBonus(char).PdF || 0) + spell.cost;
+      pushMsg({
+        char: updated,
+        kind: 'spell',
+        text: `✨ ${spell.name}: ${pick(ACTION_PHRASES.SPELL)} (${spell.effect}) — ${dmg} PONTOS`,
+      });
+    }
     if (updated.pm === 0) {
       pushMsg({ char: updated, kind: 'zero', avatar: '✨', text: pick(NO_PM_MSGS) });
     }
@@ -1495,7 +1579,7 @@ export default function GrimorioVTT() {
                         </div>
                         <p className="break-words text-[13px] font-semibold leading-snug">{m.text}</p>
                         {m.kind === 'crit' && (
-                          <div className="mt-1 rounded bg-red-600/90 px-1.5 py-0.5 text-center text-[10px] font-extrabold text-white">❌ ERRO CRÍTICO</div>
+                          <div className="crit-banner">❌ ERRO CRÍTICO ❌</div>
                         )}
                         <div className="mt-0.5 text-right text-[10px] text-slate-300/70">{m.time} {isMe ? '✓✓' : ''}</div>
                       </div>
@@ -1529,12 +1613,12 @@ export default function GrimorioVTT() {
                       <p className="break-words text-[13px] leading-snug">{m.text}</p>
                     )}
                     {isCrit && (
-                      <div className="mt-1 rounded bg-red-600/90 px-1.5 py-0.5 text-center text-[10px] font-extrabold text-white">
-                        {m.kind === 'dead' ? '💀 MORTO' : '❌ ERRO CRÍTICO'}
+                      <div className="crit-banner">
+                        {m.kind === 'dead' ? '💀 MORTO 💀' : '❌ ERRO CRÍTICO ❌'}
                       </div>
                     )}
                     {isAlert && (
-                      <div className="mt-1 rounded bg-amber-500 px-1.5 py-0.5 text-center text-[10px] font-extrabold text-slate-950">⚠️ ALERTA</div>
+                      <div className="alert-banner">⚠️ ALERTA ⚠️</div>
                     )}
                     <div className="mt-0.5 text-right text-[10px] text-slate-300/70">{m.time} {isMe ? '✓✓' : ''}</div>
                     </div>

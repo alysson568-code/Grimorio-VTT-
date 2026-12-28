@@ -240,3 +240,36 @@ button:disabled {
   );
   filter: drop-shadow(0 0 10px var(--bubble-color, #8b5cf6));
 }
+
+/* Avisos bem destacados: alerta âmbar e erro crítico vermelho pulsante. */
+.alert-banner,
+.crit-banner {
+  margin-top: 6px;
+  padding: 6px 10px;
+  border-radius: 10px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  text-align: center;
+  font-size: 14px;
+  font-weight: 900;
+  letter-spacing: 0.08em;
+}
+.alert-banner {
+  background: linear-gradient(135deg, #f59e0b, #fbbf24);
+  color: #451a03;
+  border: 2px solid #fde68a;
+  box-shadow: 0 0 16px rgba(245, 158, 11, 0.75), inset 0 1px 0 rgba(255,255,255,0.5);
+}
+.crit-banner {
+  background: linear-gradient(135deg, #991b1b, #dc2626, #991b1b);
+  color: #fff;
+  border: 2px solid #fca5a5;
+  box-shadow: 0 0 20px rgba(220, 38, 38, 0.85), inset 0 1px 0 rgba(255,255,255,0.35);
+  animation: crit-pulse 0.9s ease-in-out infinite alternate;
+}
+@keyframes crit-pulse {
+  from { transform: scale(1); filter: brightness(1); }
+  to { transform: scale(1.03); filter: brightness(1.25); }
+}
