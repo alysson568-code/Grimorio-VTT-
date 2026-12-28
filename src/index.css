@@ -195,3 +195,48 @@ button:disabled {
   padding-left: 1.1rem;
   padding-right: 1.1rem;
 }
+
+/* Balão de fala de personagem (quadrinhos): forma arredondada + rabinho
+   apontando para o retrato, na cor do personagem. */
+.speech-bubble-me,
+.speech-bubble-other {
+  position: relative;
+  border-radius: 18px;
+  border-width: 1.5px;
+}
+.speech-bubble-me::after,
+.speech-bubble-other::after {
+  content: '';
+  position: absolute;
+  bottom: 10px;
+  width: 0;
+  height: 0;
+  border-style: solid;
+}
+.speech-bubble-other::after {
+  left: -9px;
+  border-width: 6px 10px 6px 0;
+  border-color: transparent var(--bubble-color, #8b5cf6) transparent transparent;
+  filter: drop-shadow(-2px 0 3px rgba(0, 0, 0, 0.45));
+}
+.speech-bubble-me::after {
+  right: -9px;
+  border-width: 6px 0 6px 10px;
+  border-color: transparent transparent transparent var(--bubble-color, #8b5cf6);
+  filter: drop-shadow(2px 0 3px rgba(0, 0, 0, 0.45));
+}
+
+/* Grito 🗯️: balão espetado de quadrinhos quando a fala vem em maiúsculas. */
+.shout-bubble {
+  position: relative;
+  border: none;
+  border-radius: 0;
+  padding: 12px 18px;
+  clip-path: polygon(
+    4% 18%, 12% 4%, 24% 12%, 36% 0%, 48% 10%, 60% 2%, 72% 11%, 84% 3%,
+    94% 14%, 100% 30%, 95% 45%, 100% 62%, 93% 78%, 97% 92%, 84% 96%,
+    73% 100%, 61% 91%, 49% 100%, 37% 92%, 25% 100%, 14% 93%, 4% 98%,
+    0% 82%, 5% 66%, 0% 50%, 6% 34%, 0% 22%
+  );
+  filter: drop-shadow(0 0 10px var(--bubble-color, #8b5cf6));
+}

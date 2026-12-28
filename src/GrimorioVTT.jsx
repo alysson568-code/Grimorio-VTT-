@@ -1504,18 +1504,30 @@ export default function GrimorioVTT() {
                 }
 
                 const bubbleClass = isMe ? 'wa-bubble-me' : 'wa-bubble-other';
+                // Fala de personagem: balão de quadrinhos 💬. Se digitar TUDO EM
+                // MAIÚSCULAS, vira grito 🗯️ com balão espetado.
+                // Narrador/Sistema e alertas mantêm o formato normal.
+                const isSpeech = !hideMeta && !isAlert && !isCrit && m.kind !== 'dead';
+                const letters = (m.text || '').replace(/[^A-Za-zÀ-ÖØ-öø-ÿ]/g, '');
+                const isShout = isSpeech && letters.length >= 3 && letters === letters.toUpperCase();
 
                 return (
                   <div key={m.id} className={`flex max-w-[88%] items-end gap-1.5 ${isMe ? 'flex-row-reverse self-end' : 'self-start'}`}>
                     <span className="shrink-0 pb-0.5"><Face avatar={m.avatar} size={30} ring={m.color} name={m.author} /></span>
-                    <div style={bubbleStyle(m.color)} className={`${bubbleClass} min-w-0 px-3 py-1.5 text-[#e9edef]`}>
+                    <div style={{ ...bubbleStyle(m.color), '--bubble-color': /^#[0-9a-f]{6}$/i.test(m.color || '') ? m.color : '#8b5cf6' }} className={`${bubbleClass} ${isShout ? 'shout-bubble' : isSpeech ? (isMe ? 'speech-bubble-me' : 'speech-bubble-other') : ''} min-w-0 px-3 py-1.5 text-[#e9edef]`}>
                     {!isMe && (
                       <div className="text-[11px] font-bold" style={{ color: m.color }}>
                         {m.author}
                         {!hideMeta && <span className="font-normal text-[#a9bcc4]"> ({m.hpText}){m.rank ? ` • ${m.rank}` : ''}</span>}
                       </div>
                     )}
-                    <p className="break-words text-[13px] leading-snug">{m.text}</p>
+                    {isShout ? (
+                      <p className="break-words px-1 py-0.5 text-[15px] font-extrabold uppercase leading-snug tracking-wide">🗯️ {m.text}</p>
+                    ) : isSpeech ? (
+                      <p className="break-words text-[13px] font-semibold leading-snug">💬 {m.text}</p>
+                    ) : (
+                      <p className="break-words text-[13px] leading-snug">{m.text}</p>
+                    )}
                     {isCrit && (
                       <div className="mt-1 rounded bg-red-600/90 px-1.5 py-0.5 text-center text-[10px] font-extrabold text-white">
                         {m.kind === 'dead' ? '💀 MORTO' : '❌ ERRO CRÍTICO'}
