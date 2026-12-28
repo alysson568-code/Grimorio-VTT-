@@ -108,6 +108,86 @@ export function normalizeAttrs(attrs) {
   return out;
 }
 
+
+// --- Equipamentos -------------------------------------------------------
+// Comprados com os mesmos pontos dos atributos: o orçamento do
+// personagem é CHAR_POINTS no total (atributos + equipamentos).
+// Um item por espaço; a arma tem durabilidade (weaponDur), gasta a
+// cada ataque como o PM gasta no especial e o PA na defesa.
+export const CHAR_POINTS = 7;
+export const EQUIP_SLOTS = [
+  { id: 'arma', name: 'Arma', icon: '⚔️' },
+  { id: 'escudo', name: 'Escudo', icon: '🛡️' },
+  { id: 'armadura', name: 'Armadura', icon: '🥋' },
+  { id: 'elmo', name: 'Elmo', icon: '⛑️' },
+  { id: 'amuleto', name: 'Amuleto', icon: '📿' },
+  { id: 'anel', name: 'Anel', icon: '💍' },
+  { id: 'botas', name: 'Botas', icon: '🥾' },
+  { id: 'luvas', name: 'Luvas', icon: '🧤' },
+];
+// bonus: soma na rolagem do atributo (F=ATK, PdF, A=Defesa, H=Esquiva).
+// dur: durabilidade máxima da arma (só slot arma).
+export const EQUIPMENT = [
+  { id: 'adaga', slot: 'arma', name: 'Adaga', icon: '🗡️', cost: 1, bonus: { F: 1 }, dur: 5 },
+  { id: 'espada-curta', slot: 'arma', name: 'Espada curta', icon: '⚔️', cost: 1, bonus: { F: 1 }, dur: 6 },
+  { id: 'maca', slot: 'arma', name: 'Maça', icon: '🔨', cost: 1, bonus: { F: 1 }, dur: 8 },
+  { id: 'arco-curto', slot: 'arma', name: 'Arco curto', icon: '🏹', cost: 1, bonus: { PdF: 1 }, dur: 5 },
+  { id: 'cajado', slot: 'arma', name: 'Cajado arcano', icon: '🪄', cost: 1, bonus: { PdF: 1 }, dur: 5 },
+  { id: 'espada-longa', slot: 'arma', name: 'Espada longa', icon: '⚔️', cost: 2, bonus: { F: 2 }, dur: 10 },
+  { id: 'machado', slot: 'arma', name: 'Machado de batalha', icon: '🪓', cost: 2, bonus: { F: 2, H: -1 }, dur: 10 },
+  { id: 'arco-longo', slot: 'arma', name: 'Arco longo', icon: '🏹', cost: 2, bonus: { PdF: 2 }, dur: 8 },
+  { id: 'varinha', slot: 'arma', name: 'Varinha rúnica', icon: '🪄', cost: 2, bonus: { PdF: 2 }, dur: 8 },
+  { id: 'escudo-madeira', slot: 'escudo', name: 'Escudo de madeira', icon: '🛡️', cost: 1, bonus: { A: 1 } },
+  { id: 'escudo-torre', slot: 'escudo', name: 'Escudo torre', icon: '🛡️', cost: 2, bonus: { A: 2, H: -1 } },
+  { id: 'armadura-couro', slot: 'armadura', name: 'Armadura de couro', icon: '🥋', cost: 1, bonus: { A: 1 } },
+  { id: 'cota-malha', slot: 'armadura', name: 'Cota de malha', icon: '⛓️', cost: 2, bonus: { A: 2 } },
+  { id: 'armadura-placas', slot: 'armadura', name: 'Armadura de placas', icon: '🛡️', cost: 3, bonus: { A: 3, H: -1 } },
+  { id: 'elmo-ferro', slot: 'elmo', name: 'Elmo de ferro', icon: '⛑️', cost: 1, bonus: { A: 1 } },
+  { id: 'capuz', slot: 'elmo', name: 'Capuz sombrio', icon: '🧕', cost: 1, bonus: { H: 1 } },
+  { id: 'coroa-arcana', slot: 'elmo', name: 'Coroa arcana', icon: '👑', cost: 3, bonus: { PdF: 1 }, pmMax: 5 },
+  { id: 'amuleto-vida', slot: 'amuleto', name: 'Amuleto da vida', icon: '❤️', cost: 2, bonus: {}, hpMax: 5 },
+  { id: 'amuleto-mana', slot: 'amuleto', name: 'Amuleto de mana', icon: '💧', cost: 2, bonus: {}, pmMax: 5 },
+  { id: 'anel-forca', slot: 'anel', name: 'Anel da força', icon: '💍', cost: 2, bonus: { F: 1 } },
+  { id: 'anel-poder', slot: 'anel', name: 'Anel do poder', icon: '💍', cost: 2, bonus: { PdF: 1 } },
+  { id: 'botas-couro', slot: 'botas', name: 'Botas de couro', icon: '🥾', cost: 1, bonus: { H: 1 } },
+  { id: 'botas-vento', slot: 'botas', name: 'Botas do vento', icon: '🌪️', cost: 2, bonus: { H: 2 } },
+  { id: 'luvas-couro', slot: 'luvas', name: 'Luvas de couro', icon: '🧤', cost: 1, bonus: { F: 1 } },
+];
+export const EQUIPMENT_BY_ID = Object.fromEntries(EQUIPMENT.map((i) => [i.id, i]));
+
+export function normalizeEquipment(eq) {
+  const out = {};
+  if (eq && typeof eq === 'object') {
+    EQUIP_SLOTS.forEach(({ id: slot }) => {
+      const item = EQUIPMENT_BY_ID[eq[slot]];
+      if (item && item.slot === slot) out[slot] = item.id;
+    });
+  }
+  return out;
+}
+
+export function equipmentCost(equipment) {
+  return Object.values(normalizeEquipment(equipment))
+    .reduce((s, id) => s + (EQUIPMENT_BY_ID[id]?.cost || 0), 0);
+}
+
+// Bônus total dos equipamentos; arma quebrada (weaponDur 0) não soma.
+export function equipmentBonus(char) {
+  const bonus = { F: 0, H: 0, R: 0, A: 0, PdF: 0 };
+  const eq = normalizeEquipment(char?.equipment);
+  Object.entries(eq).forEach(([slot, id]) => {
+    if (slot === 'arma' && Number(char?.weaponDur ?? 1) <= 0) return;
+    const item = EQUIPMENT_BY_ID[id];
+    Object.entries(item?.bonus || {}).forEach(([k, v]) => { bonus[k] += v; });
+  });
+  return bonus;
+}
+
+export function weaponOf(char) {
+  const id = normalizeEquipment(char?.equipment).arma;
+  return id ? EQUIPMENT_BY_ID[id] : null;
+}
+
 // Aceita fichas antigas (hp/hpMax/cls/ownerId) e completa os campos novos
 // (pm/pa/avatar) com padrões derivados, sem apagar o que já existe.
 export function normalizeChar(c, idx = 0) {
@@ -118,6 +198,11 @@ export function normalizeChar(c, idx = 0) {
   const pmMax = clamp(Math.trunc(Number(c?.pmMax ?? attrs.PdF * 5) || 0), 0, LIMITS.statMax);
   const paMax = clamp(Math.trunc(Number(c?.paMax ?? attrs.A * 5) || 0), 0, LIMITS.statMax);
   const avatar = ALLOWED_AVATARS.includes(c?.avatar) ? c.avatar : isNpc ? 'n3' : 'p3';
+  const equipment = normalizeEquipment(c?.equipment);
+  const weapon = equipment.arma ? EQUIPMENT_BY_ID[equipment.arma] : null;
+  const weaponDur = weapon
+    ? clamp(Math.trunc(Number(c?.weaponDur ?? weapon.dur)), 0, weapon.dur)
+    : 0;
   return {
     id: String(c?.id || `c_${idx}`).slice(0, 64),
     name: String(c?.name || 'Herói').trim().slice(0, LIMITS.name) || 'Herói',
@@ -135,6 +220,8 @@ export function normalizeChar(c, idx = 0) {
     pmMax,
     pa: clamp(Math.trunc(Number(c?.pa ?? paMax)), 0, paMax),
     paMax,
+    equipment,
+    weaponDur,
   };
 }
 
@@ -157,7 +244,9 @@ export function serializeChar(c) {
     pmMax: n.pmMax,
     pa: n.pa,
     paMax: n.paMax,
+    weaponDur: n.weaponDur,
   };
+  if (Object.keys(n.equipment).length) out.equipment = n.equipment;
   if (n.ownerId) out.ownerId = n.ownerId;
   if (n.ownerUid) out.ownerUid = n.ownerUid;
   return out;
@@ -182,6 +271,13 @@ export function validateChar(c) {
   if (Number.isInteger(n.hp) && Number.isInteger(n.hpMax) && n.hp > n.hpMax) errors.push('hp>hpMax');
   if (Number.isInteger(n.pm) && Number.isInteger(n.pmMax) && n.pm > n.pmMax) errors.push('pm>pmMax');
   if (Number.isInteger(n.pa) && Number.isInteger(n.paMax) && n.pa > n.paMax) errors.push('pa>paMax');
+  if (n.equipment !== undefined) {
+    const eq = normalizeEquipment(n.equipment);
+    if (JSON.stringify(eq) !== JSON.stringify(n.equipment)) errors.push('equipment');
+  }
+  if (n.weaponDur !== undefined && (!Number.isInteger(n.weaponDur) || n.weaponDur < 0 || n.weaponDur > 99)) {
+    errors.push('weaponDur');
+  }
   return errors;
 }
 

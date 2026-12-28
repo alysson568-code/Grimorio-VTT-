@@ -18,7 +18,11 @@ import {
 import { getAuth, onAuthStateChanged, signInAnonymously } from 'firebase/auth';
 import {
   ATTR_KEYS,
+  CHAR_POINTS,
   CLASSES,
+  EQUIPMENT,
+  EQUIPMENT_BY_ID,
+  EQUIP_SLOTS,
   COLORS,
   LIMITS,
   MSG_PAGE_SIZE,
@@ -28,6 +32,8 @@ import {
   SCHEMA_VERSION,
   clamp,
   d6,
+  equipmentBonus,
+  equipmentCost,
   generateRoomCode,
   isOwnChar,
   isPredictableRoomCode,
@@ -44,6 +50,7 @@ import {
   uid,
   validateChar,
   validateMsg,
+  weaponOf,
 } from './lib/model.js';
 import { SCENE_IMAGES } from './lib/sceneImages.js';
 import { FACE_IMAGES, LEGACY_FACE } from './lib/faceImages.js';
@@ -319,6 +326,7 @@ export default function GrimorioVTT() {
   const [presenceCount, setPresenceCount] = useState(0);
   const [msgLimit, setMsgLimit] = useState(MSG_PAGE_SIZE);
   const [hasOlderMsgs, setHasOlderMsgs] = useState(false);
+  const [equipSlot, setEquipSlot] = useState(null);
   const [text, setText] = useState(() => getDraft(getRoomFromUrl()));
   const [showSpecials, setShowSpecials] = useState(false);
   const [notice, setNotice] = useState('');
@@ -740,7 +748,7 @@ export default function GrimorioVTT() {
     () => visibleChars.find((c) => c.id === activeId) || visibleChars[0] || null,
     [visibleChars, activeId]
   );
-  const activePts = sumA(active?.attrs);
+  const activePts = sumA(active?.attrs) + equipmentCost(active?.equipment);
   const activeRank = active?.isNpc ? 'NPC' : getRank(active?.cls, activePts);
   const formPts = sumA(form.attrs);
   const scene = SCENES.find((s) => s.id === sceneId) || SCENES[0];
@@ -863,15 +871,32 @@ export default function GrimorioVTT() {
         pushMsg({ char: current, kind: 'armor', avatar: '🛡️', text: `Armadura quebrada! ${pick(ARMOR_BROKEN_MSGS)}` });
       }
     }
-    const bonus = Number(char.attrs?.[key] || 0);
+    const attrBonus = Number(char.attrs?.[key] || 0);
+    const eqBonus = equipmentBonus(char)[key] || 0;
+    const bonus = attrBonus + eqBonus;
     const r = d6();
     const phrase = pick(ACTION_PHRASES[key] || ['Age com precisão.']);
+    // Arma gasta durabilidade a cada ataque (erro crítico gasta 2),
+    // como o PM no especial e o PA na defesa.
+    const weapon = weaponOf(char);
+    const usesWeapon = weapon && ((key === 'F' && weapon.bonus.F) || (key === 'PdF' && weapon.bonus.PdF));
+    let durNote = '';
+    if (usesWeapon && char.weaponDur > 0) {
+      const wear = r === 1 ? 2 : 1;
+      const nextDur = Math.max(0, char.weaponDur - wear);
+      current = { ...current, weaponDur: nextDur };
+      writeWeaponDur(char, nextDur);
+      durNote = nextDur === 0 ? ` — 💥 ${weapon.name} QUEBROU!` : ` (${weapon.icon} ${nextDur}/${weapon.dur})`;
+    } else if (usesWeapon && char.weaponDur <= 0) {
+      durNote = ` — ${weapon.icon} ${weapon.name} quebrada (sem bônus)`;
+    }
+    const detail = eqBonus ? ` (${key}${attrBonus} ${eqBonus > 0 ? '+' : '−'} equip. ${Math.abs(eqBonus)})` : '';
     if (bonus <= 0) {
-      pushMsg({ char: current, kind: 'zero', text: `${label}: ${phrase} — 0 PONTOS` });
+      pushMsg({ char: current, kind: 'zero', text: `${label}: ${phrase} — 0 PONTOS${durNote}` });
     } else if (r === 1) {
-      pushMsg({ char: current, kind: 'crit', text: `${label}: ${phrase} — 0 PONTOS` });
+      pushMsg({ char: current, kind: 'crit', text: `${label}: ${phrase} — 0 PONTOS${durNote}` });
     } else {
-      pushMsg({ char: current, kind: 'roll', text: `${label}: ${phrase} — ${r + bonus} PONTOS` });
+      pushMsg({ char: current, kind: 'roll', text: `${label}: ${phrase} — ${r + bonus} PONTOS${detail}${durNote}` });
     }
     if (goChat) setView('chat');
   };
@@ -895,7 +920,7 @@ export default function GrimorioVTT() {
     }
     const updated = { ...char, pm: char.pm - spell.cost };
     writeStatDelta(char, 'pm', -spell.cost, updated.pm);
-    const dmg = d6() + (char.attrs.PdF || char.attrs.F || 1) + spell.cost;
+    const dmg = d6() + (char.attrs.PdF || char.attrs.F || 1) + (equipmentBonus(char).PdF || 0) + spell.cost;
     pushMsg({
       char: updated,
       kind: 'spell',
@@ -989,7 +1014,7 @@ export default function GrimorioVTT() {
 
   const saveChar = (e) => {
     e.preventDefault();
-    if (!editId && !form.isNpc && formPts > 5) return;
+    if (!editId && !form.isNpc && formPts > CHAR_POINTS) return;
     const attrs = normalizeAttrs(form.attrs);
     const hpMax = Math.max(5, attrs.R * 5);
     const pmMax = attrs.PdF * 5;
@@ -1091,6 +1116,55 @@ export default function GrimorioVTT() {
     if (!char || !PLAYER_AVATARS.includes(face)) return;
     updateChar(char.id, { avatar: face, faceChosen: true });
     showNotice('Rosto escolhido!');
+  };
+
+  // Durabilidade da arma por transação, igual PV/PM/PA.
+  const writeWeaponDur = (char, nextDur) => {
+    setChars((prev) => prev.map((c) => (c.id === char.id ? normalizeChar({ ...c, weaponDur: nextDur }) : c)));
+    if (!canSync) return;
+    if (!remoteCharIdsRef.current.has(char.id)) { writeChar({ ...char, weaponDur: nextDur }); return; }
+    runTransaction(
+      ref(firebase.db, `rooms/${roomCode}/characters/${char.id}/weaponDur`),
+      (current) => clamp(Math.trunc(Number(current ?? char.weaponDur) || 0) - (char.weaponDur - nextDur), 0, 99)
+    ).catch(reportWriteError);
+  };
+
+  const freePoints = (char) => CHAR_POINTS - sumA(char?.attrs) - equipmentCost(char?.equipment);
+
+  // Equipa/remove item respeitando o orçamento de pontos (NPC e GM
+  // editando qualquer ficha não têm limite). Amuleto/coroa mexem no
+  // PV/PM máximo ao equipar e desequipar.
+  const equipItem = (char, slot, itemId) => {
+    if (!char) return;
+    const prevItem = char.equipment?.[slot] ? EQUIPMENT_BY_ID[char.equipment[slot]] : null;
+    const nextItem = itemId ? EQUIPMENT_BY_ID[itemId] : null;
+    if (prevItem?.id === nextItem?.id) { setEquipSlot(null); return; }
+    if (!char.isNpc && !gm) {
+      const costDelta = (nextItem?.cost || 0) - (prevItem?.cost || 0);
+      if (costDelta > freePoints(char)) {
+        showNotice(`Pontos insuficientes: você tem ${freePoints(char)} livre(s).`);
+        return;
+      }
+    }
+    const equipment = { ...(char.equipment || {}) };
+    if (nextItem) equipment[slot] = nextItem.id; else delete equipment[slot];
+    const hpMax = Math.max(1, char.hpMax - (prevItem?.hpMax || 0) + (nextItem?.hpMax || 0));
+    const pmMax = Math.max(0, char.pmMax - (prevItem?.pmMax || 0) + (nextItem?.pmMax || 0));
+    updateChar(char.id, {
+      equipment,
+      weaponDur: slot === 'arma' ? (nextItem?.dur || 0) : char.weaponDur,
+      hpMax, hp: Math.min(char.hp, hpMax),
+      pmMax, pm: Math.min(char.pm, pmMax),
+    });
+    setEquipSlot(null);
+    showNotice(nextItem ? `${nextItem.icon} ${nextItem.name} equipado!` : 'Item removido.');
+  };
+
+  const repairWeapon = (char) => {
+    const weapon = weaponOf(char);
+    if (!weapon || char.weaponDur >= weapon.dur) return;
+    writeWeaponDur(char, weapon.dur);
+    showNotice(`🔨 ${weapon.name} reparada (${weapon.dur}/${weapon.dur}).`);
   };
 
   const shareWa = () => {
@@ -1421,6 +1495,11 @@ export default function GrimorioVTT() {
                   {statControls(active, 'hp', 'PV', <Heart className="h-3 w-3" />, 'border-rose-500/30 bg-rose-950/40 text-rose-200')}
                   {statControls(active, 'pm', 'PM', <Droplets className="h-3 w-3" />, 'border-sky-500/30 bg-sky-950/40 text-sky-200')}
                   {statControls(active, 'pa', 'PA', <Shield className="h-3 w-3" />, 'border-emerald-500/30 bg-emerald-950/40 text-emerald-200')}
+                  {weaponOf(active) && (
+                    <span className={`flex items-center gap-1 rounded-full border px-2 py-0.5 text-[11px] font-bold ${active.weaponDur > 0 ? 'border-amber-400/40 bg-amber-950/40 text-amber-200' : 'border-rose-500/50 bg-rose-950/60 text-rose-200'}`} title={`Durabilidade: ${weaponOf(active).name}`}>
+                      {weaponOf(active).icon} {active.weaponDur}/{weaponOf(active).dur}
+                    </span>
+                  )}
                 </div>
               </div>
             ) : (
@@ -1463,6 +1542,16 @@ export default function GrimorioVTT() {
                 >
                   <Sparkles className="h-3.5 w-3.5" /> Especial
                 </button>
+                {weaponOf(active) && (
+                  <button
+                    type="button"
+                    onClick={() => performRoll(active, weaponOf(active).bonus.PdF ? 'PdF' : 'F', weaponOf(active).name)}
+                    className={`btn-arcano-gold shrink-0 rounded-full px-3 py-1.5 text-xs font-extrabold ${active.weaponDur <= 0 ? 'opacity-50' : ''}`}
+                    title="Atacar com a arma equipada (gasta durabilidade)"
+                  >
+                    {weaponOf(active).icon} {weaponOf(active).name} {active.weaponDur}/{weaponOf(active).dur}
+                  </button>
+                )}
                 {[['ATK', 'F', '⚔️'], ['PdF', 'PdF', '💥'], ['Def', 'A', '🛡️'], ['Esq', 'H', '👣']].map(([label, key, icon]) => (
                   <button key={key} type="button" onClick={() => performRoll(active, key, label)} className="btn-arcano shrink-0 rounded-full px-3 py-1.5 text-xs font-bold">
                     {icon} {label}
@@ -1597,6 +1686,55 @@ export default function GrimorioVTT() {
                 </div>
 
                 <div>
+                  <div className="mb-2 flex items-center justify-between">
+                    <span className="text-[11px] uppercase tracking-wider text-[#c99a42]">Equipamentos</span>
+                    {!active.isNpc && (
+                      <span className="text-[11px] font-bold text-violet-200">
+                        Pontos livres: {Math.max(0, CHAR_POINTS - activePts)}/{CHAR_POINTS}
+                      </span>
+                    )}
+                  </div>
+                  <div className="grid grid-cols-4 gap-1.5">
+                    {EQUIP_SLOTS.map((slot) => {
+                      const item = active.equipment?.[slot.id] ? EQUIPMENT_BY_ID[active.equipment[slot.id]] : null;
+                      const broken = slot.id === 'arma' && item && active.weaponDur <= 0;
+                      return (
+                        <button
+                          key={slot.id}
+                          type="button"
+                          onClick={() => setEquipSlot(slot.id)}
+                          className={`btn-arcano rounded-xl px-1 py-2 text-center ${broken ? 'opacity-60' : ''}`}
+                          title={`${slot.name}: tocar para trocar`}
+                        >
+                          <div className="text-xl leading-none">{item ? item.icon : slot.icon}</div>
+                          <div className="mt-1 truncate text-[9px] font-bold text-violet-100">
+                            {item ? item.name : slot.name}
+                          </div>
+                          <div className="text-[9px] text-violet-200/70">
+                            {item
+                              ? slot.id === 'arma'
+                                ? broken ? '💥 quebrada' : `${active.weaponDur}/${item.dur} dur.`
+                                : `${item.cost} pt${item.cost > 1 ? 's' : ''}`
+                              : 'vazio'}
+                          </div>
+                        </button>
+                      );
+                    })}
+                  </div>
+                  <div className="mt-1.5 flex flex-wrap items-center gap-2 text-[11px] text-[#cbb892]">
+                    <span>⚔️ ATK {equipmentBonus(active).F >= 0 ? '+' : ''}{equipmentBonus(active).F}</span>
+                    <span>💥 PdF {equipmentBonus(active).PdF >= 0 ? '+' : ''}{equipmentBonus(active).PdF}</span>
+                    <span>🛡️ Defesa {equipmentBonus(active).A >= 0 ? '+' : ''}{equipmentBonus(active).A}</span>
+                    <span>👣 Esquiva {equipmentBonus(active).H >= 0 ? '+' : ''}{equipmentBonus(active).H}</span>
+                    {weaponOf(active) && active.weaponDur < weaponOf(active).dur && (
+                      <button type="button" onClick={() => repairWeapon(active)} className="btn-arcano-gold rounded-full px-2.5 py-0.5 text-[11px] font-bold">
+                        🔨 Reparar arma
+                      </button>
+                    )}
+                  </div>
+                </div>
+
+                <div>
                   <div className="mb-2 text-[11px] uppercase tracking-wider text-[#c99a42]">Especiais</div>
                   <div className="grid grid-cols-1 gap-1.5 sm:grid-cols-3">
                     {spells.map((sp) => (
@@ -1632,6 +1770,54 @@ export default function GrimorioVTT() {
             )}
           </div>
         </main>
+      )}
+
+      {equipSlot && active && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4" onClick={() => setEquipSlot(null)}>
+          <div className="d2-panel max-h-[85dvh] w-full max-w-sm space-y-2 overflow-y-auto rounded-lg p-4" onClick={(e) => e.stopPropagation()}>
+            <div className="flex items-center justify-between">
+              <h2 className="font-diablo text-sm font-bold text-[#f5d487]">
+                {EQUIP_SLOTS.find((s) => s.id === equipSlot)?.icon} {EQUIP_SLOTS.find((s) => s.id === equipSlot)?.name}
+              </h2>
+              {!active.isNpc && <span className="text-[11px] font-bold text-violet-200">Pontos livres: {Math.max(0, CHAR_POINTS - activePts)}</span>}
+            </div>
+            {EQUIPMENT.filter((i) => i.slot === equipSlot).map((item) => {
+              const equipped = active.equipment?.[equipSlot] === item.id;
+              const prevCost = active.equipment?.[equipSlot] ? EQUIPMENT_BY_ID[active.equipment[equipSlot]].cost : 0;
+              const cantAfford = !active.isNpc && !gm && !equipped && item.cost - prevCost > CHAR_POINTS - activePts;
+              const bonusText = [
+                ...Object.entries(item.bonus).map(([k, v]) => `${k === 'F' ? 'ATK' : k === 'A' ? 'Defesa' : k === 'H' ? 'Esquiva' : k} ${v > 0 ? '+' : ''}${v}`),
+                item.hpMax ? `PV máx +${item.hpMax}` : null,
+                item.pmMax ? `PM máx +${item.pmMax}` : null,
+                item.dur ? `durabilidade ${item.dur}` : null,
+              ].filter(Boolean).join(' • ');
+              return (
+                <button
+                  key={item.id}
+                  type="button"
+                  disabled={cantAfford}
+                  onClick={() => equipItem(active, equipSlot, item.id)}
+                  className={`btn-arcano flex w-full items-center gap-2.5 rounded-xl px-3 py-2 text-left disabled:opacity-40 ${equipped ? 'ring-2 ring-amber-300' : ''}`}
+                >
+                  <span className="text-2xl">{item.icon}</span>
+                  <span className="min-w-0 flex-1">
+                    <span className="block truncate text-xs font-bold text-violet-50">{item.name}{equipped ? ' ✓' : ''}</span>
+                    <span className="block text-[10px] text-violet-200/80">{bonusText}</span>
+                  </span>
+                  <span className="shrink-0 text-xs font-extrabold text-amber-200">{item.cost} pt{item.cost > 1 ? 's' : ''}</span>
+                </button>
+              );
+            })}
+            {active.equipment?.[equipSlot] && (
+              <button type="button" onClick={() => equipItem(active, equipSlot, null)} className="w-full rounded-xl border border-rose-400/40 bg-rose-950/50 px-3 py-2 text-xs font-bold text-rose-200">
+                Remover item (devolve os pontos)
+              </button>
+            )}
+            <button type="button" onClick={() => setEquipSlot(null)} className="w-full rounded-xl bg-[#2a2015] px-3 py-2 text-xs font-semibold text-[#e6d6b5]">
+              Fechar
+            </button>
+          </div>
+        </div>
       )}
 
       {deleteTarget && (
@@ -1718,7 +1904,7 @@ export default function GrimorioVTT() {
           <form onSubmit={saveChar} className="d2-panel max-h-[92dvh] w-full max-w-sm space-y-3 overflow-y-auto rounded-lg p-4">
             <div className="flex items-center justify-between">
               <h2 className="font-diablo text-sm font-bold text-[#f5d487]">
-                {editId ? 'Editar ficha' : form.isNpc ? 'Novo NPC' : 'Nova ficha (máx. 5 pts)'}
+                {editId ? 'Editar ficha' : form.isNpc ? 'Novo NPC' : `Nova ficha (máx. ${CHAR_POINTS} pts)`}
               </h2>
               <div className="flex items-center gap-2">
                 <button type="button" onClick={() => setForm(randomForm(form.isNpc))} className="d2-btn rounded px-2 py-0.5 text-xs">🎲 Aleatório</button>
@@ -1806,15 +1992,15 @@ export default function GrimorioVTT() {
               {gm && editId ? (
                 <button type="button" onClick={() => { setModal(false); setDeleteId(editId); }} className="d2-btn-danger rounded px-3 py-1.5 text-xs font-bold">🗑️ Apagar</button>
               ) : (
-                <span className={`text-xs ${!editId && !form.isNpc && formPts > 5 ? 'font-bold text-rose-400' : 'text-[#cbb892]'}`}>
-                  Pts: {formPts}{!editId && !form.isNpc ? '/5' : ''} • {form.isNpc ? 'NPC' : getRank(form.cls, formPts)}
+                <span className={`text-xs ${!editId && !form.isNpc && formPts > CHAR_POINTS ? 'font-bold text-rose-400' : 'text-[#cbb892]'}`}>
+                  Pts: {formPts}{!editId && !form.isNpc ? `/${CHAR_POINTS}` : ''} • {form.isNpc ? 'NPC' : getRank(form.cls, formPts)}
                 </span>
               )}
               <div className="flex gap-2">
                 <button type="button" onClick={() => setModal(false)} className="rounded bg-[#2a2015] px-3 py-1.5 text-xs">Cancelar</button>
                 <button
                   type="submit"
-                  disabled={!editId && !form.isNpc && formPts > 5}
+                  disabled={!editId && !form.isNpc && formPts > CHAR_POINTS}
                   className="d2-btn rounded px-4 py-1.5 text-xs font-bold disabled:opacity-40"
                 >
                   Salvar

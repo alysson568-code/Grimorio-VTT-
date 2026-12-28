@@ -3,6 +3,8 @@ import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import {
   d6,
+  equipmentBonus,
+  equipmentCost,
   generateRoomCode,
   isOwnChar,
   isPredictableRoomCode,
@@ -130,4 +132,19 @@ test('database.rules.json é JSON válido com as proteções esperadas', () => {
   assert.equal(room.$other['.validate'], false);
   const firebaseJson = JSON.parse(readFileSync(new URL('../firebase.json', import.meta.url), 'utf8'));
   assert.equal(firebaseJson.database.rules, 'database.rules.json');
+});
+
+test('equipamentos: custo, bônus e arma quebrada sem bônus', () => {
+  const c = normalizeChar({
+    id: 'c9', name: 'Thorin', attrs: { F: 2, H: 1, R: 1, A: 1, PdF: 0 }, hp: 5, hpMax: 5,
+    equipment: { arma: 'espada-longa', escudo: 'escudo-madeira', anel: 'invalido', botas: 'espada-longa' },
+  });
+  assert.deepEqual(c.equipment, { arma: 'espada-longa', escudo: 'escudo-madeira' });
+  assert.equal(c.weaponDur, 10);
+  assert.equal(equipmentCost(c.equipment), 3);
+  assert.deepEqual(equipmentBonus(c), { F: 2, H: 0, R: 0, A: 1, PdF: 0 });
+  const broken = normalizeChar({ ...c, weaponDur: 0 });
+  assert.equal(equipmentBonus(broken).F, 0);
+  assert.equal(equipmentBonus(broken).A, 1);
+  assert.deepEqual(validateChar(serializeChar(c)), []);
 });
