@@ -411,6 +411,7 @@ export default function GrimorioVTT() {
   const [gmError, setGmError] = useState('');
   const [chars, setChars] = useState([]);
   const [msgs, setMsgs] = useState([]);
+  const [, setTempTick] = useState(0);
   const [soundOn, setSoundOn] = useState(soundEnabled());
   const [sceneId, setSceneId] = useState('castle');
   const [sceneBanner, setSceneBanner] = useState('');
@@ -453,6 +454,10 @@ export default function GrimorioVTT() {
 
   useEffect(() => { charsRef.current = chars; }, [chars]);
   useEffect(() => { msgsRef.current = msgs; }, [msgs]);
+  useEffect(() => {
+    const t = setInterval(() => setTempTick((n) => n + 1), 5000);
+    return () => clearInterval(t);
+  }, []);
 
   const firebase = useMemo(() => {
     if (!hasValidConfig) return null;
@@ -1595,6 +1600,17 @@ export default function GrimorioVTT() {
             )}
             <div className="flex flex-col gap-1.5">
               {msgs.map((m, mi) => {
+                const tempMatch = /^\[TEMP:(\d+)\]\s*/.exec(m.text || '');
+                if (tempMatch) {
+                  const ttl = Math.min(600, Math.max(5, parseInt(tempMatch[1], 10) || 60)) * 1000;
+                  if (Date.now() - (m.createdAt || m.ts || 0) > ttl) return null;
+                  return (
+                    <div key={m.id} className="narrate-card mx-auto my-1 max-w-[88%] rounded-2xl px-3 py-2 text-center">
+                      <div className="text-[10px] font-bold text-amber-300"><Face avatar={m.avatar} size={16} name={m.author} /> {m.author}</div>
+                      <p className="break-words text-xs text-amber-100">{(m.text || '').replace(tempMatch[0], '')}</p>
+                    </div>
+                  );
+                }
                 if (/digitando/i.test(m.text || '')) {
                   const fresh = Date.now() - (m.createdAt || m.ts || 0) < 25000;
                   if (!fresh || mi !== msgs.length - 1) return null;
