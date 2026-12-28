@@ -1,0 +1,20 @@
+{
+  "name": "Grimório VTT",
+  "short_name": "Grimório",
+  "description": "Mesa de RPG virtual em tempo real",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#160a2e",
+  "theme_color": "#160a2e",
+  "lang": "pt-BR",
+  "icons": [
+    {
+      "src": "/icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}
