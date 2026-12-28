@@ -45,6 +45,7 @@ import {
   validateChar,
   validateMsg,
 } from './lib/model.js';
+import { SCENE_IMAGES } from './lib/sceneImages.js';
 import {
   Crown,
   Dices,
@@ -171,12 +172,16 @@ const ARMOR_BROKEN_MSGS = [
   'As placas estilhaçam e a armadura se parte ao meio!',
   'Um impacto seco racha o aço — a armadura quebrou!',
 ];
+// Cenários com arte de fundo (src/lib/sceneImages.js) escurecida por um
+// véu para o chat continuar legível por cima.
+const sceneBg = (img, tint) =>
+  `linear-gradient(rgba(5,8,12,0.72), rgba(5,8,12,0.82)), radial-gradient(circle at 50% 12%, ${tint}, transparent 60%), url("${img}") center / cover no-repeat, #0b141a`;
 const SCENES = [
-  { id: 'castle', name: 'Castelo', icon: '🏰', bg: 'radial-gradient(circle at 50% 12%, rgba(129,140,248,0.18), transparent 55%), #0b141a' },
-  { id: 'forest', name: 'Floresta', icon: '🌲', bg: 'radial-gradient(circle at 50% 12%, rgba(34,197,94,0.16), transparent 55%), #091510' },
-  { id: 'cave', name: 'Caverna', icon: '🕳️', bg: 'radial-gradient(circle at 50% 45%, rgba(56,189,248,0.16), transparent 60%), #070d14' },
-  { id: 'village', name: 'Vila Medieval', icon: '🏘️', bg: 'radial-gradient(circle at 50% 12%, rgba(245,158,11,0.18), transparent 55%), #16100b' },
-  { id: 'cemetery', name: 'Cemitério', icon: '🪦', bg: 'radial-gradient(circle at 50% 12%, rgba(148,163,184,0.16), transparent 55%), #0b0e14' },
+  { id: 'castle', name: 'Castelo', icon: '🏰', bg: sceneBg(SCENE_IMAGES.castle, 'rgba(129,140,248,0.20)') },
+  { id: 'forest', name: 'Floresta', icon: '🌲', bg: sceneBg(SCENE_IMAGES.forest, 'rgba(34,197,94,0.18)') },
+  { id: 'cave', name: 'Caverna', icon: '🕳️', bg: sceneBg(SCENE_IMAGES.cave, 'rgba(56,189,248,0.18)') },
+  { id: 'village', name: 'Vila Medieval', icon: '🏘️', bg: sceneBg(SCENE_IMAGES.village, 'rgba(245,158,11,0.20)') },
+  { id: 'cemetery', name: 'Cemitério', icon: '🪦', bg: sceneBg(SCENE_IMAGES.cemetery, 'rgba(148,163,184,0.18)') },
 ];
 const RANDOM_NAMES = ['Aldric', 'Kael', 'Thorin', 'Dorian', 'Aragorn', 'Garrick', 'Cedric', 'Bram', 'Gandalf', 'Legolas', 'Arya Stark'];
 const NPCS = [
